@@ -21,7 +21,7 @@ def make_klines(n=120, signal=True):
     return k
 
 CFG = dict(b.CFG, watchlist_file=None, required_conditions=["rsi_recovery", "volume_spike"], min_conditions_met=2, rsi_cross_level=40,
-           rsi_lookback=8, cooldown_candles=3, top_n=1, max_alerts_per_run=5)
+           rsi_lookback=8, cooldown_candles=3, top_n=1, max_alerts_per_run=5, btc_filter=None)
 
 def fake_get(klines):
     def g(path, params=None):
@@ -137,6 +137,42 @@ class T(unittest.TestCase):
     def test_stale_data_skipped(self):
         msgs = []; r = self.go(make_klines(), msgs.append, now=NOW + 5 * IV)
         self.assertEqual(msgs, []); self.assertTrue(any("stale" in l for l in self.log))
+
+    def test_btc_filter_blocks_when_btc_below_average(self):
+        c = dict(CFG, btc_filter={"symbol": "BTCUSDT", "ma_period": 50}); msgs = []
+        def g(path, params=None):
+            if params and params.get("symbol") == "BTCUSDT": return make_klines(120, signal=False)  # falling, last close below MA
+            return fake_get(make_klines())(path, params)
+        r = b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=g, sendf=msgs.append, log=self.log.append)
+        self.assertEqual(msgs, []); self.assertTrue(any("btc filter" in l for l in self.log))
+
+    def test_btc_filter_allows_when_btc_above_average(self):
+        c = dict(CFG, btc_filter={"symbol": "BTCUSDT", "ma_period": 50}); msgs = []
+        def g(path, params=None):
+            if params and params.get("symbol") == "BTCUSDT": return make_klines(120, signal=True)  # rising at the end
+            return fake_get(make_klines())(path, params)
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=g, sendf=msgs.append, log=self.log.append)
+        self.assertEqual(len(msgs), 1, self.log)
+
+    def test_btc_filter_fails_closed_without_data(self):
+        c = dict(CFG, btc_filter={"symbol": "BTCUSDT", "ma_period": 200}); msgs = []
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=msgs.append, log=self.log.append)
+        self.assertEqual(msgs, [])
+
+    def test_breakout_required_in_default_config(self):
+        self.assertIn("breakout", b.CFG["required_conditions"]); self.assertEqual(b.CFG["max_alerts_per_day"], 5)
+
+    def test_daily_cap_blocks_after_limit(self):
+        c = dict(CFG, max_alerts_per_day=2); msgs = []
+        json.dump({"sent": {}, "blocked_until": {}, "daily": {b.cairo_day(NOW): 2}}, open(self.sp, "w"))
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=msgs.append, log=self.log.append)
+        self.assertEqual(msgs, []); self.assertTrue(any("daily cap" in l for l in self.log))
+
+    def test_daily_cap_counts_sent(self):
+        c = dict(CFG, max_alerts_per_day=2); msgs = []
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=msgs.append, log=self.log.append)
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(json.load(open(self.sp))["daily"][b.cairo_day(NOW)], 1)
 
     def test_no_signal_no_alert(self):
         msgs = []; self.go(make_klines(signal=False), msgs.append); self.assertEqual(msgs, [])
