@@ -27,9 +27,10 @@
   "required_conditions": [
     "rsi_recovery",
     "above_ma",
-    "volume_spike"
+    "volume_spike",
+    "breakout"
   ],
-  "min_conditions_met": 3,
+  "min_conditions_met": 4,
   "cooldown_candles": 12,
   "max_alerts_per_run": 5,
   "reference_levels_pct": [
@@ -38,5 +39,6 @@
     10,
     25
   ],
-  "watchlist_file": "watchlist.txt"
+  "watchlist_file": "watchlist.txt",
+  "max_alerts_per_day": 5
 }
