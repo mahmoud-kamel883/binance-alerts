@@ -130,43 +130,58 @@ def send(text):
     return body
 
 FOLLOW_WINDOW_MS = 48 * 3600 * 1000
+LEVEL_NAMES = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
 FOLLOW_TEXT = "بفضل الله وصل السعر للمستوى المرجعي الأول +2٪ ✅"
+
+def _pct(p):
+    return "%g" % p
+
+def follow_text(i, pct):
+    name = LEVEL_NAMES[i] if i < len(LEVEL_NAMES) else str(i + 1)
+    return "بفضل الله وصل السعر للمستوى المرجعي %s +%s٪ ✅" % (name, _pct(pct))
 
 def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
-    the first reference level (+first pct of the alert price), post once. Not a realized profit. Expires after 48h."""
+    a reference level (+pct of the alert price), post once per level (all levels in reference_levels_pct).
+    Not a realized profit. Tracking ends after the last level is posted or after 48h."""
     fails = 0; posted = 0
     tr = st.setdefault("tracked", {})
-    lvl = 1 + c["reference_levels_pct"][0] / 100.0
+    pcts = list(c["reference_levels_pct"])
     for eid, t in list(tr.items()):
         post_ms = t.get("posted") or t["t0"]
         if now_ms > post_ms + FOLLOW_WINDOW_MS:
-            del tr[eid]; log(f"follow-up expired (no post): {eid}"); continue
+            del tr[eid]; log(f"follow-up expired: {eid}"); continue
+        done = t.setdefault("done", [])
+        todo = [i for i in range(len(pcts)) if i not in done]
+        if not todo: del tr[eid]; continue
         # 1-minute candles that OPENED after the alert was published and have closed; nothing from before publication counts
         start = -(-post_ms // 60000) * 60000
-        hit = False; cur = start
+        top = 0.0; cur = start
         for _ in range(4):
             k = [x for x in getf("/api/v3/klines", {"symbol": t["sym"], "interval": "1m", "startTime": cur, "limit": 1000}) if x[6] < now_ms and x[0] >= start]
-            if any(float(x[2]) >= t["p"] * lvl for x in k): hit = True; break
+            if k: top = max(top, max(float(x[2]) for x in k))
             if len(k) < 1000: break
             cur = k[-1][6] + 1
-        if not hit: continue
         base = t["sym"][:-len(c["quote"])]
-        lines = [FOLLOW_TEXT, "🪙 الزوج: %s/%s" % (base, c["quote"])]
-        chat = os.environ.get("TELEGRAM_CHAT_ID", "")
-        if t.get("msg") and chat.startswith("@"):
-            lines.append("🔗 التنبيه الأصلي: https://t.me/%s/%s" % (chat[1:], t["msg"]))
-        msg = "\n".join(lines)
-        log(("[DRY-RUN follow-up] " if dry else "[SEND follow-up] ") + msg + "\n---")
-        if dry: continue
-        try:
-            sendf(msg)
-        except RateLimited: raise
-        except Exception as e:
-            fails += 1; log(f"follow-up send failed for {eid}: {type(e).__name__}"); continue
-        del tr[eid]; save_state(state_path, st, now_ms)
-        posted += 1
-        if posted >= 10: break
+        for i in todo:
+            if top < t["p"] * (1 + pcts[i] / 100.0): break
+            lines = [follow_text(i, pcts[i]), "🪙 الزوج: %s/%s" % (base, c["quote"])]
+            chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+            if t.get("msg") and chat.startswith("@"):
+                lines.append("🔗 التنبيه الأصلي: https://t.me/%s/%s" % (chat[1:], t["msg"]))
+            msg = "\n".join(lines)
+            log(("[DRY-RUN follow-up] " if dry else "[SEND follow-up] ") + msg + "\n---")
+            if dry: continue
+            try:
+                sendf(msg)
+            except RateLimited: raise
+            except Exception as e:
+                fails += 1; log(f"follow-up send failed for {eid}: {type(e).__name__}"); break
+            done.append(i)
+            if len(done) >= len(pcts): del tr[eid]
+            save_state(state_path, st, now_ms)
+            posted += 1
+            if posted >= 10: return fails
     return fails
 
 TEST_TEXT = "اختبار تشغيل التنبيهات الفنية، ليست توصيات شراء أو بيع"
