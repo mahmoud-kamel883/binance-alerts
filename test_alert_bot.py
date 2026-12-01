@@ -169,17 +169,17 @@ class FollowTest(unittest.TestCase):
             hi = 102.0 if q["symbol"] == "AAAUSDT" else 101.9
             pre = [[t0 - 60000, 0, '999', 0, 0, 0, t0 - 1]]  # before publication: must be ignored
             return pre + [[t0, 0, str(hi), 0, 0, 0, t0 + 59999]]
-        sent = []
+        sent = []; sent_fn = lambda m, r=None: sent.append((m, r))
         path = tempfile.mktemp()
-        f = b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
+        f = b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(f, 0); self.assertEqual(len(sent), 1)
-        self.assertIn("AAA/USDT", sent[0]); self.assertIn("https://t.me/chan/7", sent[0]); self.assertEqual(st["tracked"]["e1"]["done"], [0])
-        b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
+        self.assertEqual(sent[0][1], 7); self.assertNotIn("USDT", sent[0][0]); self.assertNotIn("t.me", sent[0][0]); self.assertEqual(st["tracked"]["e1"]["done"], [0])
+        b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 1)   # no repeat
-        b.follow_ups(st, t0 + b.FOLLOW_WINDOW_MS + 1, False, path, getf, sent.append, c, lambda *a: None)
+        b.follow_ups(st, t0 + b.FOLLOW_WINDOW_MS + 1, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(st["tracked"], {})   # expired, never posted
         dry = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
-        b.follow_ups(dry, t0 + 4000000, True, path, getf, sent.append, c, lambda *a: None)
+        b.follow_ups(dry, t0 + 4000000, True, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 1); self.assertIn("e1", dry["tracked"])
     def test_all_levels(self):
         import os, tempfile
@@ -189,14 +189,14 @@ class FollowTest(unittest.TestCase):
         hi = [104.5]
         def getf(p, q=None):
             return [[t0, 0, str(hi[0]), 0, 0, 0, t0 + 59999]]
-        sent = []; path = tempfile.mktemp()
-        b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
-        self.assertEqual(len(sent), 2); self.assertIn("+2", sent[0]); self.assertIn("+4", sent[1]); self.assertIn("e1", st["tracked"])
-        b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
+        sent = []; sent_fn = lambda m, r=None: sent.append((m, r)); path = tempfile.mktemp()
+        b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
+        self.assertEqual(len(sent), 2); self.assertEqual(sent[0][0], "بفضل الله تم ضرب الهدف الاول"); self.assertIn("الثاني", sent[1][0]); self.assertEqual({r for _, r in sent}, {7}); self.assertIn("e1", st["tracked"])
+        b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 2)
         hi[0] = 126.0
-        b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
-        self.assertEqual(len(sent), 4); self.assertIn("+25", sent[3]); self.assertEqual(st["tracked"], {})
+        b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
+        self.assertEqual(len(sent), 4); self.assertEqual(sent[3][0], "بفضل الله تم ضرب الهدف الرابع"); self.assertEqual(st["tracked"], {})
     def test_test_post_only_once(self):
         import tempfile
         p = tempfile.mktemp(); sent = []
