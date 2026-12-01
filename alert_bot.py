@@ -117,9 +117,12 @@ def fmt(sym, price, res, rsi_v, chg, close_ms, c=None):
     lines += ["⚠️ رصد فني فقط، وليس توصية بالشراء أو البيع."]
     return "\n".join(lines)
 
-def send(text):
+def send(text, reply_to=None):
     tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    data = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
+    q = {"chat_id": chat, "text": text}
+    if reply_to:  # native Telegram reply to the original alert
+        q["reply_to_message_id"] = reply_to; q["allow_sending_without_reply"] = "true"
+    data = urllib.parse.urlencode(q).encode()
     try:
         with urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data, timeout=20) as r:
             body = json.load(r)
@@ -131,14 +134,13 @@ def send(text):
 
 FOLLOW_WINDOW_MS = 48 * 3600 * 1000
 LEVEL_NAMES = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
-FOLLOW_TEXT = "بفضل الله وصل السعر للمستوى المرجعي الأول +2٪ ✅"
 
 def _pct(p):
     return "%g" % p
 
 def follow_text(i, pct):
     name = LEVEL_NAMES[i] if i < len(LEVEL_NAMES) else str(i + 1)
-    return "بفضل الله وصل السعر للمستوى المرجعي %s +%s٪ ✅" % (name, _pct(pct))
+    return "بفضل الله تم الوصول للمستوى المرجعي %s +%s٪ ✅" % (name, _pct(pct))
 
 def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
@@ -165,15 +167,11 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log):
         base = t["sym"][:-len(c["quote"])]
         for i in todo:
             if top < t["p"] * (1 + pcts[i] / 100.0): break
-            lines = [follow_text(i, pcts[i]), "🪙 الزوج: %s/%s" % (base, c["quote"])]
-            chat = os.environ.get("TELEGRAM_CHAT_ID", "")
-            if t.get("msg") and chat.startswith("@"):
-                lines.append("🔗 التنبيه الأصلي: https://t.me/%s/%s" % (chat[1:], t["msg"]))
-            msg = "\n".join(lines)
+            msg = follow_text(i, pcts[i])  # sentence only, sent as a native reply to the original alert
             log(("[DRY-RUN follow-up] " if dry else "[SEND follow-up] ") + msg + "\n---")
             if dry: continue
             try:
-                sendf(msg)
+                sendf(msg, t["msg"]) if t.get("msg") else sendf(msg)
             except RateLimited: raise
             except Exception as e:
                 fails += 1; log(f"follow-up send failed for {eid}: {type(e).__name__}"); break
