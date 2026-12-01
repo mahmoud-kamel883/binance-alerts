@@ -140,7 +140,7 @@ def _pct(p):
 
 def follow_text(i, pct):
     name = LEVEL_NAMES[i] if i < len(LEVEL_NAMES) else str(i + 1)
-    return "بفضل الله تم ضرب الهدف %s" % name
+    return "بفضل الله الهدف %s ✅" % name
 
 def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
