@@ -191,12 +191,12 @@ class FollowTest(unittest.TestCase):
             return [[t0, 0, str(hi[0]), 0, 0, 0, t0 + 59999]]
         sent = []; sent_fn = lambda m, r=None: sent.append((m, r)); path = tempfile.mktemp()
         b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
-        self.assertEqual(len(sent), 2); self.assertEqual(sent[0][0], "بفضل الله تم ضرب الهدف الاول"); self.assertIn("الثاني", sent[1][0]); self.assertEqual({r for _, r in sent}, {7}); self.assertIn("e1", st["tracked"])
+        self.assertEqual(len(sent), 2); self.assertEqual(sent[0][0], "بفضل الله الهدف الاول ✅"); self.assertIn("الثاني", sent[1][0]); self.assertEqual({r for _, r in sent}, {7}); self.assertIn("e1", st["tracked"])
         b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 2)
         hi[0] = 126.0
         b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
-        self.assertEqual(len(sent), 4); self.assertEqual(sent[3][0], "بفضل الله تم ضرب الهدف الرابع"); self.assertEqual(st["tracked"], {})
+        self.assertEqual(len(sent), 4); self.assertEqual(sent[3][0], "بفضل الله الهدف الرابع ✅"); self.assertEqual(st["tracked"], {})
     def test_test_post_only_once(self):
         import tempfile
         p = tempfile.mktemp(); sent = []
