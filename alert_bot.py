@@ -71,6 +71,23 @@ def conditions_at(d, i, c=None):
         "breakout": closes[i] > max(highs[i - c["breakout_period"]:i]),
     }
 
+def btc_ok(getf, now_ms, c, log=print):
+    """Market filter: last closed BTC candle must close above its N-candle average. Fails closed (False) on any problem."""
+    f = c.get("btc_filter")
+    if not f: return True
+    n = f["ma_period"]
+    try:
+        k = getf("/api/v3/klines", {"symbol": f["symbol"], "interval": c["interval"], "limit": n + 10})
+    except RateLimited: raise
+    except Exception as e:
+        log(f"btc filter: data unavailable ({type(e).__name__}); no new alerts this run"); return False
+    closes = [float(x[4]) for x in k if x[6] < now_ms]
+    if len(closes) < n:
+        log("btc filter: not enough candles; no new alerts this run"); return False
+    ok = closes[-1] > sum(closes[-n:]) / n
+    if not ok: log("btc filter: BTC is below its average; no new alerts this run")
+    return ok
+
 def passes(res, c=None):
     c = c or CFG
     return all(res[x] for x in c["required_conditions"]) and sum(res.values()) >= c["min_conditions_met"]
@@ -82,6 +99,14 @@ def min_len(c=None):
 def watchlist(c=None):
     return _watch(get, c or CFG)
 
+def cairo_day(now_ms):
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("Africa/Cairo")
+    except Exception:
+        tz = datetime.timezone(datetime.timedelta(hours=2))
+    return datetime.datetime.fromtimestamp(now_ms / 1000, tz).strftime("%Y-%m-%d")
+
 def event_id(symbol, interval, open_time_ms): return f"{symbol}|{interval}|{open_time_ms}"
 
 def load_state(path):
@@ -92,6 +117,7 @@ def load_state(path):
 def save_state(path, st, now_ms):
     st.setdefault("blocked_until", {})
     st["sent"] = {k: v for k, v in st["sent"].items() if now_ms - v < STATE_KEEP_MS}
+    if "daily" in st: st["daily"] = {k: v for k, v in st["daily"].items() if k >= cairo_day(now_ms - 3 * 86400000)}
     tmp = path + ".tmp"
     with open(tmp, "w") as f: json.dump(st, f, indent=1, sort_keys=True)
     os.replace(tmp, path)
@@ -211,7 +237,7 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     sent = failures = 0; stopped = None
     try:
         failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log)
-        rows = _watch(getf, c)
+        rows = _watch(getf, c) if btc_ok(getf, now_ms, c, log) else []
         for qv, sym, chg in rows:
             k = getf("/api/v3/klines", {"symbol": sym, "interval": c["interval"], "limit": 120})
             k = [x for x in k if x[6] < now_ms]            # closed candles only
@@ -222,6 +248,9 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
             res = conditions_at(d, i, c)
             if not passes(res, c): continue
             eid = event_id(sym, c["interval"], k[i][0])
+            cap = c.get("max_alerts_per_day"); today = cairo_day(now_ms)
+            if cap and st.get("daily", {}).get(today, 0) + sent >= cap and not dry:
+                log(f"daily cap {cap} reached for {today}; no more new alerts today"); break
             if eid in st["sent"]: continue                  # durable same-candle dedupe
             if any(passes(conditions_at(d, j, c), c) for j in range(i - c["cooldown_candles"], i)): continue
             # publication-time price: fetched right before sending, base for the shown levels, the stop line and follow-up
@@ -240,6 +269,7 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 except Exception as e:
                     failures += 1; log(f"send failed for {eid}: {type(e).__name__}"); continue  # not marked sent -> retried next run
                 st["sent"][eid] = now_ms
+                st.setdefault("daily", {})[today] = st.get("daily", {}).get(today, 0) + 1
                 mid = ((body or {}).get("result") or {}).get("message_id")
                 st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1, "posted": int(time.time() * 1000), "msg": mid}
                 save_state(state_path, st, now_ms)
