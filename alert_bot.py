@@ -133,14 +133,14 @@ def send(text, reply_to=None):
     return body
 
 FOLLOW_WINDOW_MS = 48 * 3600 * 1000
-LEVEL_NAMES = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
+LEVEL_NAMES = ["الاول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
 
 def _pct(p):
     return "%g" % p
 
 def follow_text(i, pct):
     name = LEVEL_NAMES[i] if i < len(LEVEL_NAMES) else str(i + 1)
-    return "بفضل الله تم الوصول للمستوى المرجعي %s +%s٪ ✅" % (name, _pct(pct))
+    return "بفضل الله تم ضرب الهدف %s" % name
 
 def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
