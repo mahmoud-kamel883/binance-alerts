@@ -173,7 +173,7 @@ class FollowTest(unittest.TestCase):
         path = tempfile.mktemp()
         f = b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
         self.assertEqual(f, 0); self.assertEqual(len(sent), 1)
-        self.assertIn("AAA/USDT", sent[0]); self.assertIn("https://t.me/chan/7", sent[0]); self.assertNotIn("e1", st["tracked"])
+        self.assertIn("AAA/USDT", sent[0]); self.assertIn("https://t.me/chan/7", sent[0]); self.assertEqual(st["tracked"]["e1"]["done"], [0])
         b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
         self.assertEqual(len(sent), 1)   # no repeat
         b.follow_ups(st, t0 + b.FOLLOW_WINDOW_MS + 1, False, path, getf, sent.append, c, lambda *a: None)
@@ -181,6 +181,22 @@ class FollowTest(unittest.TestCase):
         dry = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
         b.follow_ups(dry, t0 + 4000000, True, path, getf, sent.append, c, lambda *a: None)
         self.assertEqual(len(sent), 1); self.assertIn("e1", dry["tracked"])
+    def test_all_levels(self):
+        import os, tempfile
+        os.environ["TELEGRAM_CHAT_ID"] = "@chan"
+        c = dict(b.CFG); t0 = 999_999_960_000
+        st = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
+        hi = [104.5]
+        def getf(p, q=None):
+            return [[t0, 0, str(hi[0]), 0, 0, 0, t0 + 59999]]
+        sent = []; path = tempfile.mktemp()
+        b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
+        self.assertEqual(len(sent), 2); self.assertIn("+2", sent[0]); self.assertIn("+4", sent[1]); self.assertIn("e1", st["tracked"])
+        b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
+        self.assertEqual(len(sent), 2)
+        hi[0] = 126.0
+        b.follow_ups(st, t0 + 4000000, False, path, getf, sent.append, c, lambda *a: None)
+        self.assertEqual(len(sent), 4); self.assertIn("+25", sent[3]); self.assertEqual(st["tracked"], {})
     def test_test_post_only_once(self):
         import tempfile
         p = tempfile.mktemp(); sent = []
