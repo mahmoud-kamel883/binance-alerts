@@ -23,7 +23,7 @@
   "ma_period": 50,
   "volume_period": 20,
   "volume_multiple": 2.0,
-  "breakout_period": 20,
+  "breakout_period": 10,
   "required_conditions": [
     "rsi_recovery",
     "above_ma",
