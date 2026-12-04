@@ -72,17 +72,6 @@
  },
  "test_post_done": 1795667275538,
  "tracked": {
-  "BIGTIMEUSDT|1h|1796353200000": {
-   "done": [
-    0,
-    1
-   ],
-   "msg": 1313,
-   "p": 0.00507,
-   "posted": 1796356891912,
-   "sym": "BIGTIMEUSDT",
-   "t0": 1796356800000
-  },
   "BREVUSDT|1h|1796259600000": {
    "done": [
     0,
