@@ -153,6 +153,8 @@ def send(text, reply_to=None):
         with urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data, timeout=20) as r:
             body = json.load(r)
     except urllib.error.HTTPError as e:
+        try: print("telegram send error: HTTP %s %s" % (e.code, e.read().decode("utf-8", "replace")[:300]))
+        except Exception: pass
         if e.code == 429: raise RateLimited("telegram", _retry_after(e))
         raise
     if not body.get("ok"): raise RuntimeError("telegram not ok")
