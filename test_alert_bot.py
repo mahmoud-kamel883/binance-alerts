@@ -46,15 +46,14 @@ class T(unittest.TestCase):
         self.assertEqual(r["sent"], 1, self.log)
         self.assertIn("USDT", msgs[0]); self.assertNotIn("UTC", msgs[0]); self.assertIn("ABC/USDT", msgs[0])
 
-    def test_message_format_neutral_with_reference_levels(self):
+    def test_message_format_targets_and_metadata(self):
         res = {"rsi_recovery": True, "above_ma": True, "volume_spike": True, "breakout": False}
-        m = b.fmt("ABCUSDT", 100.0, res, 45.0, 1.0, NOW - 5 * 60000 - 1)
-        for p, v in (("+2", "102"), ("+4", "104"), ("+10", "110"), ("+25", "125")):
-            self.assertIn("%s٪ ➜ %s" % (p, v), m)
+        m = b.fmt("ABCUSDT", 100.0, res, 45.0, 1.0, NOW - 5 * 60000 - 1, score=7.8, regime="NEUTRAL")
+        for label, v, p in (("🥇 TP1", "102", 2), ("🥈 TP2", "104", 4), ("🥉 TP3", "110", 10), ("🏆 TP4", "125", 25)):
+            self.assertIn("%s ➜ %s (+%g%%)" % (label, v, p), m)
         self.assertIn("SPOT", m); self.assertNotIn("/4", m)
-        self.assertIn("ليس توصية", m)
-        for bad in ("BUY", "TP1", "وقف", "شراء الآن", "e-"):
-            self.assertNotIn(bad, m)
+        self.assertIn("⛳ Score: 7.8/10", m); self.assertIn("🌐 BTC Regime: NEUTRAL", m)
+        self.assertNotIn("e-", m)
 
     def test_small_price_has_no_scientific_notation(self):
         self.assertNotIn("e-", b._num(0.00000123))
@@ -188,10 +187,14 @@ class T(unittest.TestCase):
 
 class FormatExact(unittest.TestCase):
     def test_approved_exact_text(self):
-        m = b.fmt("ABCUSDT", 100.0, {"rsi_recovery": True}, 45.0, 1.0, 0)
-        want = "\n".join(["🚀 تنبيه فني - BINANCE", "🪙 الزوج: ABC/USDT", "📊 السوق: SPOT فقط",
-                          "💰 سعر وقت النشر: 100 USDT", "📐 أهداف مرجعية:", "• +2٪ ➜ 102", "• +4٪ ➜ 104",
-                          "• +10٪ ➜ 110", "• +25٪ ➜ 125", "• Stop Loss (-7٪) ➜ 93", "⚠️ رصد فني فقط، وليس توصية بالشراء أو البيع."])
+        m = b.fmt("ABCUSDT", 100.0, {"rsi_recovery": True}, 45.0, 1.0, 0, score=7.8, regime="NEUTRAL")
+        want = "\n".join(["🚀 BINANCE SIGNAL", "═" * 19, "",
+                          "🪙 Pair      : ABC/USDT", "📈 Direction : BUY (SPOT)", "",
+                          "💰 Entry Price : 100", "", "🎯 Targets", "",
+                          "🥇 TP1 ➜ 102 (+2%)", "🥈 TP2 ➜ 104 (+4%)",
+                          "🥉 TP3 ➜ 110 (+10%)", "🏆 TP4 ➜ 125 (+25%)", "",
+                          "🛑 Stop Loss ➜ 93 (-7%)", "",
+                          "⛳ Score: 7.8/10", "", "🌐 BTC Regime: NEUTRAL"])
         self.assertEqual(m, want)
 
 class FollowTest(unittest.TestCase):
@@ -248,7 +251,7 @@ class LivePrice(unittest.TestCase):
     def test_levels_and_tracking_use_publication_price(self):
         LIVE[0] = 80.0; sent = []
         r = self.run_(fake_get(make_klines()), sent)
-        self.assertEqual(r["sent"], 1); self.assertIn("سعر وقت النشر: 80 USDT", sent[0]); self.assertIn("• +2٪ ➜ 81.6", sent[0]); self.assertIn("• Stop Loss (-7٪) ➜ 74.4", sent[0])
+        self.assertEqual(r["sent"], 1); self.assertIn("💰 Entry Price : 80", sent[0]); self.assertIn("🥇 TP1 ➜ 81.6 (+2%)", sent[0]); self.assertIn("🛑 Stop Loss ➜ 74.4 (-7%)", sent[0])
         self.assertEqual(list(b.load_state(self.sp)["tracked"].values())[0]["p"], 80.0)
     def test_price_fetch_failure_fails_closed(self):
         g0 = fake_get(make_klines()); sent = []
