@@ -129,18 +129,72 @@ def _num(x):
     else: t = ("%.8f" % x) if x >= 0.0001 else ("%.10f" % x)
     return t.rstrip("0").rstrip(".") if "." in t else t
 
-def fmt(sym, price, res, rsi_v, chg, close_ms, c=None):
+TP_MEDALS = ["🥇", "🥈", "🥉", "🏆"]
+
+def _clamp01(x):
+    return 0.0 if x < 0 else (1.0 if x > 1 else x)
+
+def score_of(d, i, c=None):
+    """0-10 signal-strength score: how far each of the four conditions is met past its trigger.
+    A heuristic ranking of this alert's own readings, not a probability of profit and not a backtest result."""
+    c = c or CFG
+    closes, highs, vols, rsi = d["closes"], d["highs"], d["vols"], d["rsi"]
+    ma = _sma(closes, c["ma_period"], i)
+    vavg = _sma(vols, c["volume_period"], i - 1)
+    hi = max(highs[i - c["breakout_period"]:i])
+    parts = [
+        _clamp01((rsi[i] - c["rsi_cross_level"]) / 20.0),                          # RSI above the cross level
+        _clamp01((closes[i] / ma - 1) / 0.05),                                      # distance above the moving average
+        _clamp01((vols[i] / vavg - c["volume_multiple"]) / c["volume_multiple"]),  # volume past the spike multiple
+        _clamp01((closes[i] / hi - 1) / 0.03),                                      # distance above the breakout high
+    ]
+    return round(10.0 * sum(parts) / len(parts), 1)
+
+def btc_regime(getf, now_ms, c, log=print):
+    """BULL/BEAR/NEUTRAL from the last closed BTC candle against its average. Shown in the message only;
+    returns 'N/A' when the data is unavailable, and never blocks an alert."""
+    rg = c.get("btc_regime") or {"symbol": "BTCUSDT", "ma_period": 50, "band_pct": 0.5}
+    n = rg["ma_period"]
+    try:
+        k = getf("/api/v3/klines", {"symbol": rg["symbol"], "interval": c["interval"], "limit": n + 10})
+    except RateLimited:
+        raise
+    except Exception as e:
+        log(f"btc regime: data unavailable ({type(e).__name__}); showing N/A")
+        return "N/A"
+    closes = [float(x[4]) for x in k if x[6] < now_ms]
+    if len(closes) < n:
+        log("btc regime: not enough candles; showing N/A")
+        return "N/A"
+    ma = sum(closes[-n:]) / n
+    band = rg.get("band_pct", 0.5) / 100.0
+    if closes[-1] > ma * (1 + band): return "BULL"
+    if closes[-1] < ma * (1 - band): return "BEAR"
+    return "NEUTRAL"
+
+def fmt(sym, price, res, rsi_v, chg, close_ms, c=None, score=None, regime=None):
     c = c or CFG
     base = sym[:-len(c["quote"])] if sym.endswith(c["quote"]) else sym
-    lines = ["🚀 تنبيه فني - BINANCE",
-             "🪙 الزوج: %s/%s" % (base, c["quote"]),
-             "📊 السوق: SPOT فقط",
-             "💰 سعر وقت النشر: %s %s" % (_num(price), c["quote"]),
-             "📐 أهداف مرجعية:"]
-    lines += ["• +%g٪ ➜ %s" % (p, _num(price * (1 + p / 100.0))) for p in c["reference_levels_pct"]]
     sl = c.get("stop_loss_pct", 7)   # user-requested line, shown as plain arithmetic from the observed price
-    lines += ["• Stop Loss (-%g٪) ➜ %s" % (sl, _num(price * (1 - sl / 100.0)))]
-    lines += ["⚠️ رصد فني فقط، وليس توصية بالشراء أو البيع."]
+    lines = ["🚀 BINANCE SIGNAL",
+             "═" * 19,
+             "",
+             "🪙 Pair      : %s/%s" % (base, c["quote"]),
+             "📈 Direction : BUY (SPOT)",
+             "",
+             "💰 Entry Price : %s" % _num(price),
+             "",
+             "🎯 Targets",
+             ""]
+    for i, p in enumerate(c["reference_levels_pct"]):
+        medal = TP_MEDALS[i] if i < len(TP_MEDALS) else "•"
+        lines.append("%s TP%d ➜ %s (+%g%%)" % (medal, i + 1, _num(price * (1 + p / 100.0)), p))
+    lines += ["",
+              "🛑 Stop Loss ➜ %s (-%g%%)" % (_num(price * (1 - sl / 100.0)), sl),
+              "",
+              "⛳ Score: %s/10" % ("%.1f" % score if score is not None else "N/A"),
+              "",
+              "🌐 BTC Regime: %s" % (regime or "N/A")]
     return "\n".join(lines)
 
 def send(text, reply_to=None):
@@ -262,7 +316,8 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
             except RateLimited: raise
             except Exception as e:
                 failures += 1; log(f"skip {eid}: live price unavailable ({type(e).__name__}); not sent, retried next run"); continue
-            msg = fmt(sym, live, res, d["rsi"][i], chg, k[i][6], c)
+            msg = fmt(sym, live, res, d["rsi"][i], chg, k[i][6], c,
+                      score=score_of(d, i, c), regime=btc_regime(getf, now_ms, c, log))
             log(("[DRY-RUN] " if dry else "[SEND] ") + msg + "\n---")
             if not dry:
                 try:
