@@ -40,5 +40,10 @@
     25
   ],
   "watchlist_file": "watchlist.txt",
-  "max_alerts_per_day": 5
+  "max_alerts_per_day": 5,
+  "btc_regime": {
+  "symbol": "BTCUSDT",
+  "ma_period": 50,
+  "band_pct": 0.5
+  }
 }
