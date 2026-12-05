@@ -9,8 +9,8 @@ compatibility_date = "2026-06-01"
 [vars]
 REPO = "mahmoud-kamel883/binance-alerts"
 BRANCH = "main"
-ALLOWED_ID = ""          # Telegram numeric id of the owner; the panel answers only this id
+ALLOWED_ID = "1577676690"          # Telegram numeric id of the owner
 
 [[kv_namespaces]]
 binding = "PANEL"
-id = "PASTE_KV_NAMESPACE_ID"
+id = "62dc0038dc2e46a8b2f35f130788f863"

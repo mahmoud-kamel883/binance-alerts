@@ -175,7 +175,7 @@ function weeks(rows, now) {
 
 // ---------- on-demand coin analysis (same rules as alert_bot.py) ----------
 
-const BIN = "https://data-api.binance.vision";
+const BIN = "https://api.mexc.com";
 
 async function binGet(path) {
   const r = await fetch(BIN + path, { cf: { cacheTtl: 20 } });
@@ -247,13 +247,17 @@ async function analyzeCoin(env, raw) {
   let k1h, k4h, t24, price;
   try {
     [k1h, k4h, t24, price] = await Promise.all([
-      binGet(`/api/v3/klines?symbol=${sym}&interval=1h&limit=200`),
+      binGet(`/api/v3/klines?symbol=${sym}&interval=60m&limit=200`),
       binGet(`/api/v3/klines?symbol=${sym}&interval=4h&limit=60`),
       binGet(`/api/v3/ticker/24hr?symbol=${sym}`),
       binGet(`/api/v3/ticker/price?symbol=${sym}`),
     ]);
-  } catch {
-    return { text: `مش لاقي زوج ${sym} على بينانس. اكتب زي BTC أو ETH.` };
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (/invalid symbol|400/i.test(msg)) {
+      return { text: `مش لاقي زوج ${sym}. اكتب زي BTC أو ETH أو SOL.` };
+    }
+    return { text: `مش قادر أجيب بيانات ${sym} دلوقتي (${msg}). جرّب تاني بعد شوية.` };
   }
   const cfg = (await loadAll(env)).cfg || {};
   const closed = k1h.filter((x) => +x[6] < Date.now());
@@ -291,6 +295,7 @@ async function analyzeCoin(env, raw) {
     `<b>قراءة أوسع:</b>\n` +
     `الاتجاه: ${trend1h} | ${trend4h}\n` +
     `الموقع في مدى 7 أيام: ${pos}% (أعلى ${fmtNum(hi7)} / أقل ${fmtNum(lo7)})\n\n` +
+    `<i>الأسعار من MEXC — بينانس بتمنع سيرفرات كلاودفلير.</i>\n` +
     `<i>رصد فني، مش توصية شراء أو بيع.</i>`;
   return { text, keyboard: [[{ text: "🔎 عملة تانية", callback_data: "a" }, { text: BTN.back, callback_data: "h" }]] };
 }
@@ -453,7 +458,11 @@ async function tg(env, method, payload) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  return r.json().catch(() => ({}));
+  const out = await r.json().catch(() => ({}));
+  if (!out || out.ok !== true) {
+    console.error(`tg ${method} failed`, r.status, JSON.stringify(out).slice(0, 300));
+  }
+  return out;
 }
 
 async function show(env, chatId, messageId, screen) {
