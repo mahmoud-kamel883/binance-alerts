@@ -180,8 +180,8 @@
    "approx": true,
    "best": 12.25,
    "closed": true,
-   "closed_at": 1796487609457,
-   "last": 0.042,
+   "closed_at": 1796487907996,
+   "last": 0.0419,
    "levels": {
     "10": 1796263560000,
     "2": 1796263320000,
@@ -456,7 +456,7 @@
    "approx": true,
    "best": 6.27,
    "closed": false,
-   "last": 0.03563,
+   "last": 0.03548,
    "levels": {
     "2": 1796386500000,
     "4": 1796386560000
@@ -576,7 +576,7 @@
    "approx": true,
    "best": 3.41,
    "closed": false,
-   "last": 0.00909,
+   "last": 0.00907,
    "levels": {
     "2": 1796367720000
    },
@@ -691,8 +691,8 @@
    "approx": true,
    "best": 10.89,
    "closed": true,
-   "closed_at": 1796487609457,
-   "last": 0.1167,
+   "closed_at": 1796487907996,
+   "last": 0.1174,
    "levels": {
     "10": 1796379300000,
     "2": 1796306760000,
@@ -728,7 +728,7 @@
    "approx": true,
    "best": 6.42,
    "closed": false,
-   "last": 1.781,
+   "last": 1.81,
    "levels": {
     "2": 1796386860000,
     "4": 1796388240000
@@ -744,7 +744,7 @@
    "approx": true,
    "best": 2.15,
    "closed": true,
-   "closed_at": 1796487609457,
+   "closed_at": 1796487907996,
    "last": 0.02297,
    "levels": {
     "2": 1796388540000
@@ -795,7 +795,7 @@
    "approx": true,
    "best": 0.8,
    "closed": true,
-   "closed_at": 1796487609457,
+   "closed_at": 1796487907996,
    "last": 0.2362,
    "levels": {},
    "msg": null,
@@ -881,8 +881,8 @@
    "approx": true,
    "best": 8.66,
    "closed": true,
-   "closed_at": 1796487609457,
-   "last": 0.00521,
+   "closed_at": 1796487907996,
+   "last": 0.00519,
    "levels": {
     "2": 1796302800000,
     "4": 1796303100000
