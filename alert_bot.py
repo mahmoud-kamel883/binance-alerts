@@ -291,24 +291,35 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
             log("STOP: " + msg); return {"sent": 0, "failures": 0, "stopped": msg}
     ivl = INTERVAL_MS[c["interval"]]
     sent = failures = 0; stopped = None
+    scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = 0
+    cond_hits = {k: 0 for k in ("rsi_recovery", "above_ma", "volume_spike", "breakout")}
     try:
         failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log)
         rows = _watch(getf, c) if btc_ok(getf, now_ms, c, log) else []
         for qv, sym, chg in rows:
+            scanned += 1
             k = getf("/api/v3/klines", {"symbol": sym, "interval": c["interval"], "limit": 120})
             k = [x for x in k if x[6] < now_ms]            # closed candles only
-            if len(k) < min_len(c): continue
+            if len(k) < min_len(c):
+                short += 1; continue
             if now_ms - k[-1][6] > 2 * ivl:                 # stale-data check
-                log(f"skip {sym}: last closed candle is stale"); continue
+                stale += 1; log(f"skip {sym}: last closed candle is stale"); continue
             d = prepare(k, c); i = len(k) - 1
             res = conditions_at(d, i, c)
+            evaluated += 1
+            for _ck, _cv in res.items():
+                if _cv: cond_hits[_ck] = cond_hits.get(_ck, 0) + 1
             if not passes(res, c): continue
+            all_pass += 1
             eid = event_id(sym, c["interval"], k[i][0])
             cap = c.get("max_alerts_per_day"); today = cairo_day(now_ms)
             if cap and st.get("daily", {}).get(today, 0) + sent >= cap and not dry:
+                capped += 1
                 log(f"daily cap {cap} reached for {today}; no more new alerts today"); break
-            if eid in st["sent"]: continue                  # durable same-candle dedupe
-            if any(passes(conditions_at(d, j, c), c) for j in range(i - c["cooldown_candles"], i)): continue
+            if eid in st["sent"]:
+                dup += 1; continue                           # durable same-candle dedupe
+            if any(passes(conditions_at(d, j, c), c) for j in range(i - c["cooldown_candles"], i)):
+                cooldown += 1; continue
             # publication-time price: fetched right before sending, base for the shown levels, the stop line and follow-up
             try:
                 live = float(getf("/api/v3/ticker/price", {"symbol": sym})["price"])
@@ -336,6 +347,14 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
         stopped = str(e); log("STOP: " + stopped)
         st["blocked_until"][e.where] = now_ms + max(e.retry_after, 60) * 1000  # persisted, honored by later runs
         save_state(state_path, st, now_ms)
+    try:
+        wl_n = len(_load_watchlist(c) or [])
+    except Exception:
+        wl_n = 0
+    log("scan: watchlist=%d candidates=%d evaluated=%d short=%d stale=%d "
+        "cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d dup=%d cooldown=%d capped=%d"
+        % (wl_n, scanned, evaluated, short, stale, cond_hits["rsi_recovery"], cond_hits["above_ma"],
+           cond_hits["volume_spike"], cond_hits["breakout"], all_pass, dup, cooldown, capped))
     log(f"done: alerts={sent} failures={failures} stopped={stopped} mode={'dry' if dry else 'live'}")
     return {"sent": sent, "failures": failures, "stopped": stopped}
 
