@@ -24,16 +24,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run alert script
-        run: python3 -m unittest -q test_alert_bot && python3 alert_bot.py
+        run: python3 -m unittest -q test_alert_bot test_history && python3 alert_bot.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           DRY_RUN: ${{ vars.DRY_RUN || '1' }}
+          PANEL_STATE_URL: ${{ vars.PANEL_STATE_URL }}
           TEST_POST: ${{ inputs.test_post && '1' || '0' }}
           STATE_SELFTEST: ${{ inputs.state_selftest && '1' || '0' }}
       - name: Save state (dedupe IDs)
         if: always()
         run: |
           git config user.name "alert-bot"; git config user.email "alert-bot@users.noreply.github.com"
-          git add state.json 2>/dev/null || true
+          git add state.json history.json 2>/dev/null || true
           git diff --cached --quiet || (git commit -m "state" && git push)

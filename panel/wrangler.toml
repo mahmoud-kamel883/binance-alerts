@@ -1,0 +1,16 @@
+name = "signals-panel"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# Secrets (never in this file):
+#   wrangler secret put BOT_TOKEN
+#   wrangler secret put WEBHOOK_SECRET
+
+[vars]
+REPO = "mahmoud-kamel883/binance-alerts"
+BRANCH = "main"
+ALLOWED_ID = ""          # Telegram numeric id of the owner; the panel answers only this id
+
+[[kv_namespaces]]
+binding = "PANEL"
+id = "PASTE_KV_NAMESPACE_ID"

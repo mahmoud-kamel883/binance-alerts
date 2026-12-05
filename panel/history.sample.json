@@ -1,0 +1,274 @@
+{
+ "alerts": {
+  "ALGOUSDT|1h|1795893900000": {
+   "best": 10.8,
+   "closed": true,
+   "closed_at": 1796066700000,
+   "levels": {
+    "10": 1795899300000,
+    "2": 1795895700000,
+    "4": 1795897500000
+   },
+   "msg": 1202,
+   "p": 0.0796,
+   "posted": 1795893900000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "ALGOUSDT",
+   "t0": 1795893900000
+  },
+  "APTUSDT|1h|1796060040000": {
+   "best": 2.4,
+   "closed": true,
+   "closed_at": 1796232840000,
+   "levels": {
+    "2": 1796061840000
+   },
+   "msg": 1206,
+   "p": 0.3831,
+   "posted": 1796060040000,
+   "reason": "expired",
+   "sl": 1796063640000,
+   "sym": "APTUSDT",
+   "t0": 1796060040000
+  },
+  "BLURUSDT|1h|1796473560000": {
+   "best": 1.2,
+   "closed": false,
+   "levels": {},
+   "msg": 1216,
+   "p": 0.19,
+   "posted": 1796473560000,
+   "sl": null,
+   "sym": "BLURUSDT",
+   "t0": 1796473560000
+  },
+  "BNBUSDT|1h|1796108760000": {
+   "best": 4.2,
+   "closed": true,
+   "closed_at": 1796281560000,
+   "levels": {
+    "2": 1796110560000,
+    "4": 1796112360000
+   },
+   "msg": 1207,
+   "p": 553.49,
+   "posted": 1796108760000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "BNBUSDT",
+   "t0": 1796108760000
+  },
+  "CFXUSDT|1h|1795968180000": {
+   "best": 2.1,
+   "closed": true,
+   "closed_at": 1796140980000,
+   "levels": {
+    "2": 1795969980000
+   },
+   "msg": 1204,
+   "p": 0.03387,
+   "posted": 1795968180000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "CFXUSDT",
+   "t0": 1795968180000
+  },
+  "CVCUSDT|1h|1796134980000": {
+   "best": 0.9,
+   "closed": true,
+   "closed_at": 1796307780000,
+   "levels": {},
+   "msg": 1208,
+   "p": 0.01762,
+   "posted": 1796134980000,
+   "reason": "expired",
+   "sl": 1796138580000,
+   "sym": "CVCUSDT",
+   "t0": 1796134980000
+  },
+  "DEXEUSDT|1h|1796411100000": {
+   "best": 9.9,
+   "closed": true,
+   "closed_at": 1796583900000,
+   "levels": {
+    "10": 1796416500000,
+    "2": 1796412900000,
+    "4": 1796414700000
+   },
+   "msg": 1214,
+   "p": 8.9,
+   "posted": 1796411100000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "DEXEUSDT",
+   "t0": 1796411100000
+  },
+  "GTCUSDT|1h|1796493840000": {
+   "best": 2.0,
+   "closed": true,
+   "closed_at": 1796666640000,
+   "levels": {
+    "2": 1796495640000
+   },
+   "msg": 1217,
+   "p": 1.02,
+   "posted": 1796493840000,
+   "reason": "expired",
+   "sl": 1796497440000,
+   "sym": "GTCUSDT",
+   "t0": 1796493840000
+  },
+  "MANTAUSDT|1h|1796455620000": {
+   "best": 2.7,
+   "closed": false,
+   "levels": {
+    "2": 1796457420000
+   },
+   "msg": 1215,
+   "p": 0.71,
+   "posted": 1796455620000,
+   "sl": null,
+   "sym": "MANTAUSDT",
+   "t0": 1796455620000
+  },
+  "ONDOUSDT|1h|1795948860000": {
+   "best": 0.4,
+   "closed": true,
+   "closed_at": 1796121660000,
+   "levels": {},
+   "msg": 1203,
+   "p": 0.2922,
+   "posted": 1795948860000,
+   "reason": "expired",
+   "sl": 1795952460000,
+   "sym": "ONDOUSDT",
+   "t0": 1795948860000
+  },
+  "PHAUSDT|1h|1796211420000": {
+   "best": 11.2,
+   "closed": true,
+   "closed_at": 1796384220000,
+   "levels": {
+    "10": 1796216820000,
+    "2": 1796213220000,
+    "4": 1796215020000
+   },
+   "msg": 1209,
+   "p": 0.0285,
+   "posted": 1796211420000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "PHAUSDT",
+   "t0": 1796211420000
+  },
+  "RAREUSDT|1h|1795871340000": {
+   "best": 2.3,
+   "closed": true,
+   "closed_at": 1796044140000,
+   "levels": {
+    "2": 1795873140000
+   },
+   "msg": 1201,
+   "p": 1.24,
+   "posted": 1795871340000,
+   "reason": "expired",
+   "sl": 1795874940000,
+   "sym": "RAREUSDT",
+   "t0": 1795871340000
+  },
+  "SOLUSDT|1h|1796029440000": {
+   "best": 26.0,
+   "closed": true,
+   "closed_at": 1796202240000,
+   "levels": {
+    "10": 1796034840000,
+    "2": 1796031240000,
+    "25": 1796036640000,
+    "4": 1796033040000
+   },
+   "msg": 1205,
+   "p": 71.65,
+   "posted": 1796029440000,
+   "reason": "all_levels",
+   "sl": null,
+   "sym": "SOLUSDT",
+   "t0": 1796029440000
+  },
+  "SOPHUSDT|1h|1795854000000": {
+   "best": 4.6,
+   "closed": true,
+   "closed_at": 1796026800000,
+   "levels": {
+    "2": 1795855800000,
+    "4": 1795857600000
+   },
+   "msg": 1200,
+   "p": 0.0009,
+   "posted": 1795854000000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "SOPHUSDT",
+   "t0": 1795854000000
+  },
+  "TIAUSDT|1h|1796310780000": {
+   "best": 1.1,
+   "closed": true,
+   "closed_at": 1796483580000,
+   "levels": {},
+   "msg": 1212,
+   "p": 2.11,
+   "posted": 1796310780000,
+   "reason": "expired",
+   "sl": 1796314380000,
+   "sym": "TIAUSDT",
+   "t0": 1796310780000
+  },
+  "WCTUSDT|1h|1796378520000": {
+   "best": 2.5,
+   "closed": true,
+   "closed_at": 1796551320000,
+   "levels": {
+    "2": 1796380320000
+   },
+   "msg": 1213,
+   "p": 0.44,
+   "posted": 1796378520000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "WCTUSDT",
+   "t0": 1796378520000
+  },
+  "XECUSDT|1h|1796286720000": {
+   "best": 4.4,
+   "closed": true,
+   "closed_at": 1796459520000,
+   "levels": {
+    "2": 1796288520000,
+    "4": 1796290320000
+   },
+   "msg": 1211,
+   "p": 5.14e-06,
+   "posted": 1796286720000,
+   "reason": "expired",
+   "sl": null,
+   "sym": "XECUSDT",
+   "t0": 1796286720000
+  },
+  "ZENUSDT|1h|1796234580000": {
+   "best": 2.2,
+   "closed": true,
+   "closed_at": 1796407380000,
+   "levels": {
+    "2": 1796236380000
+   },
+   "msg": 1210,
+   "p": 3.69,
+   "posted": 1796234580000,
+   "reason": "expired",
+   "sl": 1796238180000,
+   "sym": "ZENUSDT",
+   "t0": 1796234580000
+  }
+ }
+}

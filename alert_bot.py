@@ -11,6 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "config.json")) as _f: CFG = json.load(_f)
 INTERVAL_MS = {"15m": 900000, "1h": 3600000, "4h": 14400000, "1d": 86400000}
 STATE_KEEP_MS = 7 * 86400000
+HISTORY_FILE = os.environ.get("HISTORY_FILE", os.path.join(HERE, "history.json"))
+HISTORY_KEEP_MS = 120 * 86400000
 
 class RateLimited(Exception):
     def __init__(self, where, retry_after):
@@ -122,6 +124,49 @@ def save_state(path, st, now_ms):
     with open(tmp, "w") as f: json.dump(st, f, indent=1, sort_keys=True)
     os.replace(tmp, path)
 
+def history_path_for(state_path=None):
+    """history.json sits next to state.json unless HISTORY_FILE overrides it."""
+    if os.environ.get("HISTORY_FILE"): return os.environ["HISTORY_FILE"]
+    if state_path: return os.path.join(os.path.dirname(os.path.abspath(state_path)), "history.json")
+    return HISTORY_FILE
+
+def load_history(path=None):
+    """Outcome log for the control panel: one record per alert, updated while it is followed."""
+    path = path or HISTORY_FILE
+    try:
+        with open(path) as f: return json.load(f)
+    except (FileNotFoundError, ValueError): return {"alerts": {}}
+
+def save_history(h, path=None, now_ms=None):
+    path = path or HISTORY_FILE
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    alerts = h.setdefault("alerts", {})
+    for k in [k for k, v in alerts.items() if v.get("posted") and now_ms - v["posted"] > HISTORY_KEEP_MS]:
+        del alerts[k]
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f: json.dump(h, f, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+def scan_trade(getf, sym, start_ms, now_ms, entry, pcts, sl_pct):
+    """Walk closed 1m candles opened at/after start_ms. Returns the first time each target was reached,
+    the first time the stop was reached, the best high (% over entry) and the last close."""
+    levels = {p: None for p in pcts}
+    sl_time = None; best = 0.0; last = entry
+    cur = start_ms
+    for _ in range(4):
+        k = [x for x in getf("/api/v3/klines", {"symbol": sym, "interval": "1m", "startTime": cur, "limit": 1000})
+             if x[6] < now_ms and x[0] >= start_ms]
+        for x in k:
+            hi, lo, close = float(x[2]), float(x[3]), float(x[4])
+            for p in pcts:
+                if levels[p] is None and hi >= entry * (1 + p / 100.0): levels[p] = x[0]
+            if sl_time is None and lo <= entry * (1 - sl_pct / 100.0): sl_time = x[0]
+            if (hi / entry - 1.0) * 100.0 > best: best = (hi / entry - 1.0) * 100.0
+            last = close
+        if len(k) < 1000: break
+        cur = k[-1][6] + 1
+    return {"levels": levels, "sl": sl_time, "best": round(best, 2), "last": last}
+
 def _num(x):
     """Plain decimal text, no scientific notation, up to 8 significant digits."""
     if x >= 1000: t = "%.2f" % x
@@ -224,31 +269,56 @@ def follow_text(i, pct):
     name = LEVEL_NAMES[i] if i < len(LEVEL_NAMES) else str(i + 1)
     return "بفضل الله الهدف %s ✅" % name
 
-def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log):
+def _record(rec, scan, pcts):
+    """Copy one scan into the history record (first-hit times, best high, last price)."""
+    lv = rec.setdefault("levels", {})
+    for p in pcts:
+        if scan["levels"].get(p) is not None and lv.get(str(p)) is None:
+            lv[str(p)] = scan["levels"][p]
+    if scan.get("sl") is not None and rec.get("sl") is None: rec["sl"] = scan["sl"]
+    rec["best"] = max(rec.get("best") or 0.0, scan.get("best") or 0.0)
+    rec["last"] = scan.get("last")
+    return rec
+
+def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=None):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
     a reference level (+pct of the alert price), post once per level (all levels in reference_levels_pct).
-    Not a realized profit. Tracking ends after the last level is posted or after 48h."""
+    Not a realized profit. Tracking ends after the last level is posted or after 48h.
+    Each run also writes what the trade has reached so far into history.json for the control panel."""
+    history_path = history_path or history_path_for(state_path)
     fails = 0; posted = 0
     tr = st.setdefault("tracked", {})
     pcts = list(c["reference_levels_pct"])
+    sl_pct = c.get("stop_loss_pct", 7)
+    hist = None if dry else load_history(history_path)
+    dirty = False
     for eid, t in list(tr.items()):
         post_ms = t.get("posted") or t["t0"]
+        start = -(-post_ms // 60000) * 60000
+        rec = None
+        if hist is not None:
+            rec = hist["alerts"].setdefault(eid, {"sym": t["sym"], "p": t["p"], "posted": post_ms, "t0": t["t0"],
+                                                   "msg": t.get("msg"), "levels": {}, "sl": None, "best": 0.0,
+                                                   "closed": False})
+            dirty = True
         if now_ms > post_ms + FOLLOW_WINDOW_MS:
+            if rec is not None:
+                _record(rec, scan_trade(getf, t["sym"], start, now_ms, t["p"], pcts, sl_pct), pcts)
+                rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "expired"
+                save_history(hist, history_path, now_ms); dirty = False
             del tr[eid]; log(f"follow-up expired: {eid}"); continue
         done = t.setdefault("done", [])
         todo = [i for i in range(len(pcts)) if i not in done]
-        if not todo: del tr[eid]; continue
+        if not todo:
+            if rec is not None:
+                rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "all_levels"
+                save_history(hist, history_path, now_ms); dirty = False
+            del tr[eid]; continue
         # 1-minute candles that OPENED after the alert was published and have closed; nothing from before publication counts
-        start = -(-post_ms // 60000) * 60000
-        top = 0.0; cur = start
-        for _ in range(4):
-            k = [x for x in getf("/api/v3/klines", {"symbol": t["sym"], "interval": "1m", "startTime": cur, "limit": 1000}) if x[6] < now_ms and x[0] >= start]
-            if k: top = max(top, max(float(x[2]) for x in k))
-            if len(k) < 1000: break
-            cur = k[-1][6] + 1
-        base = t["sym"][:-len(c["quote"])]
+        scan = scan_trade(getf, t["sym"], start, now_ms, t["p"], pcts, sl_pct)
+        if rec is not None: _record(rec, scan, pcts)
         for i in todo:
-            if top < t["p"] * (1 + pcts[i] / 100.0): break
+            if scan["levels"][pcts[i]] is None: break
             msg = follow_text(i, pcts[i])  # sentence only, sent as a native reply to the original alert
             log(("[DRY-RUN follow-up] " if dry else "[SEND follow-up] ") + msg + "\n---")
             if dry: continue
@@ -258,10 +328,17 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log):
             except Exception as e:
                 fails += 1; log(f"follow-up send failed for {eid}: {type(e).__name__}"); break
             done.append(i)
-            if len(done) >= len(pcts): del tr[eid]
+            if len(done) >= len(pcts):
+                if rec is not None:
+                    rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "all_levels"
+                del tr[eid]
             save_state(state_path, st, now_ms)
+            if hist is not None: save_history(hist, history_path, now_ms); dirty = False
             posted += 1
-            if posted >= 10: return fails
+            if posted >= 10:
+                if dirty and hist is not None: save_history(hist, history_path, now_ms)
+                return fails
+    if dirty and hist is not None: save_history(hist, history_path, now_ms)
     return fails
 
 TEST_TEXT = "اختبار تشغيل التنبيهات الفنية، ليست توصيات شراء أو بيع"
@@ -279,6 +356,17 @@ def test_post(state_path=None, sendf=None):
     print("test post sent, message_id:", ((body.get("result") or {}).get("message_id")))
     return 0
 
+def panel_paused(log=print):
+    """Ask the control panel whether publishing is paused. Fail-open: an unreachable panel never stops the bot."""
+    url = os.environ.get("PANEL_STATE_URL")
+    if not url: return False
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:
+            return bool(json.load(r).get("paused"))
+    except Exception as e:
+        log("panel state unavailable (%s); running unpaused" % type(e).__name__)
+        return False
+
 def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, log=print):
     c = c or CFG; getf = getf or get; sendf = sendf or send
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -291,11 +379,13 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
             log("STOP: " + msg); return {"sent": 0, "failures": 0, "stopped": msg}
     ivl = INTERVAL_MS[c["interval"]]
     sent = failures = 0; stopped = None
+    paused = panel_paused(log)
+    if paused: log("paused from the control panel: no new alerts this run (follow-ups still run)")
     scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = 0
     cond_hits = {k: 0 for k in ("rsi_recovery", "above_ma", "volume_spike", "breakout")}
     try:
-        failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log)
-        rows = _watch(getf, c) if btc_ok(getf, now_ms, c, log) else []
+        failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path_for(state_path))
+        rows = _watch(getf, c) if (not paused and btc_ok(getf, now_ms, c, log)) else []
         for qv, sym, chg in rows:
             scanned += 1
             k = getf("/api/v3/klines", {"symbol": sym, "interval": c["interval"], "limit": 120})
@@ -340,6 +430,10 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 st.setdefault("daily", {})[today] = st.get("daily", {}).get(today, 0) + 1
                 mid = ((body or {}).get("result") or {}).get("message_id")
                 st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1, "posted": int(time.time() * 1000), "msg": mid}
+                h = load_history(history_path_for(state_path))
+                h["alerts"][eid] = {"sym": sym, "p": live, "posted": st["tracked"][eid]["posted"], "t0": k[i][6],
+                                    "msg": mid, "levels": {}, "sl": None, "best": 0.0, "closed": False}
+                save_history(h, history_path_for(state_path), now_ms)
                 save_state(state_path, st, now_ms)
             sent += 1
             if sent >= c["max_alerts_per_run"]: break
