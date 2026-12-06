@@ -417,7 +417,7 @@ function openScreen(data, now) {
     return { text: `<b>🔥 الصفقات المفتوحة</b>\n\nمفيش صفقات تحت المتابعة دلوقتي.`, keyboard: [[{ text: BTN.back, callback_data: "h" }]] };
   }
   const parts = rows.slice(0, 10).map((r) => {
-    const left = Math.max(0, 48 - Math.round((now - r.posted) / 3600000));
+    const left = Math.max(0, 168 - Math.round((now - r.posted) / 3600000));
     const top = [25, 10, 4, 2].find((p) => hit(r, p));
     return `<b>${r.sym.replace(/USDT$/, "")}</b> — دخول ${fmtNum(r.entry)}\n   أعلى ${r.best.toFixed(1)}%${top ? ` | وصل +${top}%` : ""}${r.sl ? " | ضرب ستوب" : ""} | فاضل ${left} ساعة`;
   });
@@ -444,7 +444,7 @@ function configScreen(data) {
     `📈 الاختراق: آخر ${c.breakout_period || "-"} شمعة\n` +
     `🎯 الأهداف: ${(c.reference_levels_pct || []).map((p) => "+" + p + "%").join(" / ")}\n` +
     `🛑 الستوب: -${c.stop_loss_pct || 7}%\n` +
-    `⏳ مدة المتابعة: 48 ساعة\n` +
+    `⏳ مدة المتابعة: ٧ أيام\n` +
     `🪙 العملات المتابعة: ${data.watchlist || "-"}\n\n` +
     `<i>التعديل من لوحة التحكم لسه مش مفعّل — بقولك لو عايز نضيفه.</i>`;
   return { text, keyboard: [[{ text: BTN.back, callback_data: "h" }]] };
