@@ -89,11 +89,18 @@ class T(unittest.TestCase):
 
     def test_failed_send_not_marked_and_retried(self):
         def bad(m): raise RuntimeError("boom")
-        r = self.go(make_klines(), bad)
-        self.assertEqual(r["failures"], 1); self.assertEqual(r["sent"], 0)
+        r = self.go(make_klines(), bad)  # one blip: alert stays unsent, the run itself is not failed
+        self.assertEqual(r["failures"], 0); self.assertEqual(r["sent"], 0)
         self.assertEqual(b.load_state(self.sp)["sent"], {})
-        msgs = []; r2 = self.go(make_klines(), msgs.append)
-        self.assertEqual(len(msgs), 1)
+        msgs = []; r2 = self.go(make_klines(), msgs.append)  # next run posts the same alert
+        self.assertEqual(len(msgs), 1); self.assertEqual(r2["failures"], 0)
+        self.assertNotIn("retry", b.load_state(self.sp))
+
+    def test_same_send_failing_twice_fails_the_run(self):
+        def bad(m): raise urllib.error.URLError("network down")
+        self.assertEqual(self.go(make_klines(), bad)["failures"], 0)
+        r = self.go(make_klines(), bad, now=NOW + 15 * 60000)  # same alert, next run: a real problem
+        self.assertEqual(r["failures"], 1); self.assertEqual(r["sent"], 0)
 
     def test_dry_run_sends_and_stores_nothing(self):
         msgs = []; self.go(make_klines(), msgs.append, dry=True)
