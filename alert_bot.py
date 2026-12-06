@@ -373,13 +373,22 @@ def test_post(state_path=None, sendf=None):
     print("test post sent, message_id:", ((body.get("result") or {}).get("message_id")))
     return 0
 
+PANEL_UA = "binance-alerts-bot/1.0 (+https://github.com/mahmoud-kamel883/binance-alerts)"
+
 def panel_paused(log=print):
-    """Ask the control panel whether publishing is paused. Fail-open: an unreachable panel never stops the bot."""
+    """Ask the control panel whether publishing is paused. Fail-open: an unreachable panel never stops the bot.
+    Sends a real User-Agent: Cloudflare fronts the panel and rejects python-urllib's default UA with 403."""
     url = os.environ.get("PANEL_STATE_URL")
     if not url: return False
+    req = urllib.request.Request(url, headers={"User-Agent": PANEL_UA, "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(url, timeout=5) as r:
+        with urllib.request.urlopen(req, timeout=5) as r:
             return bool(json.load(r).get("paused"))
+    except urllib.error.HTTPError as e:
+        try: body = e.read().decode("utf-8", "replace").strip().replace("\n", " ")[:120]
+        except Exception: body = ""
+        log("panel state unavailable (HTTP %s: %s); running unpaused" % (e.code, body))
+        return False
     except Exception as e:
         log("panel state unavailable (%s); running unpaused" % type(e).__name__)
         return False
