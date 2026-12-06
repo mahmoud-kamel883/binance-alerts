@@ -213,8 +213,8 @@ class FollowTest(unittest.TestCase):
                                       "e2": {"sym": "BBBUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 8}}}
         def getf(p, q=None):
             hi = 102.0 if q["symbol"] == "AAAUSDT" else 101.9
-            pre = [[t0 - 60000, 0, '999', 0, 0, 0, t0 - 1]]  # before publication: must be ignored
-            return pre + [[t0, 0, str(hi), 0, 0, 0, t0 + 59999]]
+            pre = [[t0 - 60000, '100', '999', '99', '100', 0, t0 - 1]]  # before publication: must be ignored
+            return pre + [[t0, '100', str(hi), '99', '100', 0, t0 + 59999]]
         sent = []; sent_fn = lambda m, r=None: sent.append((m, r))
         path = tempfile.mktemp()
         f = b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
@@ -227,6 +227,43 @@ class FollowTest(unittest.TestCase):
         dry = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
         b.follow_ups(dry, t0 + 4000000, True, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 1); self.assertIn("e1", dry["tracked"])
+    def test_stop_alert_on_a_closed_12h_candle_below_the_stop(self):
+        import os, tempfile
+        os.environ["TELEGRAM_CHAT_ID"] = "@chan"
+        c = dict(b.CFG); t0 = 999_999_960_000
+        st = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
+        def getf(p, q=None):
+            if q and q.get("interval") == "12h":
+                return [[t0 - 12 * 3600000, "100", "100", "92", "92.5", "0", t0 + 12 * 3600000 - 1]]  # closes below 93
+            return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
+        sent = []; sent_fn = lambda m, r=None: sent.append((m, r))
+        d = tempfile.mkdtemp(); path = os.path.join(d, "state.json"); hp = os.path.join(d, "history.json")
+        b.follow_ups(st, t0 + 13 * 3600000, False, path, getf, sent_fn, c, lambda *a: None)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], b.SL_TEXT); self.assertEqual(sent[0][1], 7)   # reply to the original alert
+        self.assertNotIn("e1", st["tracked"])          # stop confirmed: following ends here
+        rec = b.load_history(hp)["alerts"]["e1"]
+        self.assertTrue(rec["closed"]); self.assertEqual(rec["reason"], "stopped")
+        self.assertEqual(rec["sl_alert"], t0 - 12 * 3600000)
+        b.follow_ups(st, t0 + 14 * 3600000, False, path, getf, sent_fn, c, lambda *a: None)
+        self.assertEqual(len(sent), 1)   # nothing more for this alert, not even targets
+
+    def test_stop_alert_ignores_a_wick_through_the_stop(self):
+        import os, tempfile
+        os.environ["TELEGRAM_CHAT_ID"] = "@chan"
+        c = dict(b.CFG); t0 = 999_999_960_000
+        st = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
+        def getf(p, q=None):
+            if q and q.get("interval") == "12h":
+                return [[t0 - 12 * 3600000, "100", "100", "90", "95", "0", t0 + 12 * 3600000 - 1]]  # wick only
+            return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
+        sent = []; path = tempfile.mktemp()
+        b.follow_ups(st, t0 + 13 * 3600000, False, path, getf, lambda m, r=None: sent.append(m), c, lambda *a: None)
+        self.assertEqual(sent, []); self.assertNotIn("sl_alert", st["tracked"]["e1"])
+
+    def test_follow_window_is_seven_days(self):
+        self.assertEqual(b.FOLLOW_WINDOW_MS, 7 * 86400000)
+
     def test_all_levels(self):
         import os, tempfile
         os.environ["TELEGRAM_CHAT_ID"] = "@chan"
@@ -234,7 +271,7 @@ class FollowTest(unittest.TestCase):
         st = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
         hi = [104.5]
         def getf(p, q=None):
-            return [[t0, 0, str(hi[0]), 0, 0, 0, t0 + 59999]]
+            return [[t0, '100', str(hi[0]), '99', '100', 0, t0 + 59999]]
         sent = []; sent_fn = lambda m, r=None: sent.append((m, r)); path = tempfile.mktemp()
         b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 2); self.assertEqual(sent[0][0], "بفضل الله الهدف الاول ✅"); self.assertIn("الثاني", sent[1][0]); self.assertEqual({r for _, r in sent}, {7}); self.assertIn("e1", st["tracked"])
