@@ -32,7 +32,7 @@ class HistoryTest(unittest.TestCase):
         st = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
         hi = [104.5]; lo = [99.0]
         def getf(p, q=None):
-            return [[t0, 0, str(hi[0]), str(lo[0]), 0, 0, t0 + 59999]]
+            return [[t0, "100", str(hi[0]), str(lo[0]), "100", 0, t0 + 59999]]
         b.follow_ups(st, t0 + 4000000, False, os.path.join(self.d, "state.json"), getf,
                      lambda m, r=None: None, c, lambda *a: None, self.hp)
         rec = b.load_history(self.hp)["alerts"]["e1"]
@@ -52,7 +52,7 @@ class HistoryTest(unittest.TestCase):
         c = dict(b.CFG); t0 = 999_999_960_000
         st = {"sent": {}, "tracked": {"e2": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 9}}}
         def getf(p, q=None):
-            return [[t0, 0, "100.5", "92.0", 0, 0, t0 + 59999]]
+            return [[t0, "100.5", "100.5", "92.0", "100.5", 0, t0 + 59999]]
         b.follow_ups(st, t0 + 4000000, False, os.path.join(self.d, "state.json"), getf,
                      lambda m, r=None: None, c, lambda *a: None, self.hp)
         rec = b.load_history(self.hp)["alerts"]["e2"]
