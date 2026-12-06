@@ -72,6 +72,37 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(r["sent"], 0); self.assertEqual(msgs, [])
         self.assertFalse(os.path.exists(self.hp))
 
+    def test_panel_state_read_with_a_real_user_agent(self):
+        seen = {}
+        class R:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"paused": true}'
+        def fake_open(req, timeout=0):
+            seen["ua"] = req.get_header("User-agent"); seen["accept"] = req.get_header("Accept")
+            return R()
+        orig = b.urllib.request.urlopen; b.urllib.request.urlopen = fake_open
+        os.environ["PANEL_STATE_URL"] = "https://signals-panel.example.workers.dev/state"
+        try:
+            self.assertTrue(b.panel_paused(lambda *a: None))
+        finally:
+            b.urllib.request.urlopen = orig; os.environ.pop("PANEL_STATE_URL", None)
+        self.assertTrue(seen["ua"] and "urllib" not in seen["ua"].lower(), seen["ua"])
+        self.assertEqual(seen["accept"], "application/json")
+
+    def test_panel_http_403_runs_unpaused_and_logs_the_code(self):
+        import io
+        def fake_open(req, timeout=0):
+            raise b.urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"error code: 1010"))
+        orig = b.urllib.request.urlopen; b.urllib.request.urlopen = fake_open
+        os.environ["PANEL_STATE_URL"] = "https://signals-panel.example.workers.dev/state"
+        logs = []
+        try:
+            self.assertFalse(b.panel_paused(logs.append))
+        finally:
+            b.urllib.request.urlopen = orig; os.environ.pop("PANEL_STATE_URL", None)
+        self.assertTrue(any("HTTP 403" in l for l in logs), logs)
+
     def test_panel_unreachable_runs_unpaused(self):
         os.environ["PANEL_STATE_URL"] = "http://127.0.0.1:1/state"
         try:
