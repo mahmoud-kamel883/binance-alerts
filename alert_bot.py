@@ -119,10 +119,23 @@ def load_state(path):
 def save_state(path, st, now_ms):
     st.setdefault("blocked_until", {})
     st["sent"] = {k: v for k, v in st["sent"].items() if now_ms - v < STATE_KEEP_MS}
+    if "retry" in st:
+        st["retry"] = {k: v for k, v in st["retry"].items() if now_ms - v.get("ts", 0) < STATE_KEEP_MS}
+        if not st["retry"]: del st["retry"]
     if "daily" in st: st["daily"] = {k: v for k, v in st["daily"].items() if k >= cairo_day(now_ms - 3 * 86400000)}
     tmp = path + ".tmp"
     with open(tmp, "w") as f: json.dump(st, f, indent=1, sort_keys=True)
     os.replace(tmp, path)
+
+def _transient(st, key, log, what, now_ms):
+    """A per-event network blip. The event is retried on the next run, so one blip must not fail the run
+    (a red run emails the owner); the same event failing twice in a row is a real problem and does fail it."""
+    r = st.setdefault("retry", {})
+    ent = r.get(key) or {"n": 0}
+    ent["n"] = ent["n"] + 1; ent["ts"] = now_ms
+    r[key] = ent
+    log(f"{what} (attempt {ent['n']}; retried next run)")
+    return ent["n"] >= 2
 
 def history_path_for(state_path=None):
     """history.json sits next to state.json unless HISTORY_FILE overrides it."""
@@ -326,8 +339,12 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                 sendf(msg, t["msg"]) if t.get("msg") else sendf(msg)
             except RateLimited: raise
             except Exception as e:
-                fails += 1; log(f"follow-up send failed for {eid}: {type(e).__name__}"); break
+                if _transient(st, "follow:%s:%d" % (eid, i), log, f"follow-up send failed for {eid}: {type(e).__name__}", now_ms):
+                    fails += 1
+                save_state(state_path, st, now_ms)
+                break
             done.append(i)
+            st.get("retry", {}).pop("follow:%s:%d" % (eid, i), None)
             if len(done) >= len(pcts):
                 if rec is not None:
                     rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "all_levels"
@@ -425,7 +442,13 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                     body = sendf(msg)
                 except RateLimited: raise
                 except Exception as e:
-                    failures += 1; log(f"send failed for {eid}: {type(e).__name__}"); continue  # not marked sent -> retried next run
+                    # not marked sent -> retried next run. One network blip is not a broken bot: only a
+                    # repeat failure of the same alert on the next run fails the run.
+                    if _transient(st, "send:" + eid, log, f"send failed for {eid}: {type(e).__name__}", now_ms):
+                        failures += 1
+                    save_state(state_path, st, now_ms)
+                    continue
+                st.get("retry", {}).pop("send:" + eid, None)
                 st["sent"][eid] = now_ms
                 st.setdefault("daily", {})[today] = st.get("daily", {}).get(today, 0) + 1
                 mid = ((body or {}).get("result") or {}).get("message_id")
