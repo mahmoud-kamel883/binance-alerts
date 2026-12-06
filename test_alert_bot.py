@@ -1,6 +1,10 @@
 import json, os, tempfile, unittest, urllib.error, io
 import alert_bot as b
 
+# The workflow exports PANEL_STATE_URL, so a paused panel would make every send
+# assertion fail. Tests always run unpaused.
+os.environ.pop("PANEL_STATE_URL", None)
+
 IV = 3600000
 NOW = 1_800_000_000_000 - (1_800_000_000_000 % IV) + 5 * 60000  # 5 min after an hour boundary
 
