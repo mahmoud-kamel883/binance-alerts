@@ -272,7 +272,7 @@ def send(text, reply_to=None):
     if not body.get("ok"): raise RuntimeError("telegram not ok")
     return body
 
-FOLLOW_WINDOW_MS = 48 * 3600 * 1000
+FOLLOW_WINDOW_MS = 7 * 86400000   # follow each alert for 7 days (Mahmoud's choice, Dec 6 2026), not 48h
 LEVEL_NAMES = ["الاول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
 
 def _pct(p):
@@ -293,10 +293,22 @@ def _record(rec, scan, pcts):
     rec["last"] = scan.get("last")
     return rec
 
+SL_TEXT = "🛑 وقف الخسارة — إغلاق شمعة ١٢ ساعة تحت سعر الوقف"
+
+def sl_close_hit(getf, sym, post_ms, now_ms, stop):
+    """First 12h candle that CLOSED after the alert was posted with its close below the stop price.
+    A wick through the stop does not count: only a closed 12h candle below it does (Mahmoud's rule, Dec 6 2026)."""
+    k = getf("/api/v3/klines", {"symbol": sym, "interval": "12h", "startTime": post_ms - 12 * 3600000, "limit": 1000})
+    for x in k:
+        if x[6] >= now_ms: continue      # candle not closed yet
+        if x[6] <= post_ms: continue     # closed before the alert existed
+        if float(x[4]) < stop: return x[0]
+    return None
+
 def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=None):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
     a reference level (+pct of the alert price), post once per level (all levels in reference_levels_pct).
-    Not a realized profit. Tracking ends after the last level is posted or after 48h.
+    Not a realized profit. Tracking ends after the last level is posted or after the follow window (7 days).
     Each run also writes what the trade has reached so far into history.json for the control panel."""
     history_path = history_path or history_path_for(state_path)
     fails = 0; posted = 0
@@ -330,6 +342,39 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
         # 1-minute candles that OPENED after the alert was published and have closed; nothing from before publication counts
         scan = scan_trade(getf, t["sym"], start, now_ms, t["p"], pcts, sl_pct)
         if rec is not None: _record(rec, scan, pcts)
+        # stop-loss alert: fires only when a 12h candle CLOSES below the stop line, once per alert,
+        # posted as a reply to the original alert. The first -7% touch stays recorded silently in rec["sl"].
+        # Once the stop is confirmed the alert is closed for good: no target posts after it.
+        if not t.get("sl_alert"):
+            stop = t["p"] * (1 - sl_pct / 100.0)
+            hit = sl_close_hit(getf, t["sym"], post_ms, now_ms, stop)
+            if hit is not None:
+                log(("[DRY-RUN stop] " if dry else "[SEND stop] ") + SL_TEXT + "\n---")
+                sent_stop = dry
+                if not dry:
+                    try:
+                        sendf(SL_TEXT, t["msg"]) if t.get("msg") else sendf(SL_TEXT)
+                        sent_stop = True
+                    except RateLimited: raise
+                    except Exception as e:
+                        if _transient(st, "stop:" + eid, log, f"stop alert send failed for {eid}: {type(e).__name__}", now_ms):
+                            fails += 1
+                        save_state(state_path, st, now_ms)
+                if sent_stop:
+                    st.get("retry", {}).pop("stop:" + eid, None)
+                    t["sl_alert"] = hit
+                    if rec is not None:
+                        rec["sl_alert"] = hit
+                        rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped"
+                    if not dry:
+                        del tr[eid]                      # stop confirmed: following ends here
+                        save_state(state_path, st, now_ms)
+                        if hist is not None: save_history(hist, history_path, now_ms); dirty = False
+                        posted += 1
+                        if posted >= 10:
+                            if dirty and hist is not None: save_history(hist, history_path, now_ms)
+                            return fails
+                continue
         for i in todo:
             if scan["levels"][pcts[i]] is None: break
             msg = follow_text(i, pcts[i])  # sentence only, sent as a native reply to the original alert
