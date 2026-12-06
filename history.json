@@ -499,7 +499,7 @@
    "approx": true,
    "best": 6.27,
    "closed": false,
-   "last": 0.0383,
+   "last": 0.03823,
    "levels": {
     "2": 1796386500000,
     "4": 1796386560000
@@ -619,7 +619,7 @@
    "approx": true,
    "best": 3.41,
    "closed": false,
-   "last": 0.00945,
+   "last": 0.00947,
    "levels": {
     "2": 1796367720000
    },
