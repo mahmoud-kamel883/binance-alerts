@@ -1,0 +1,103 @@
+name: apply-patch
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the pump guard and the 3-candle breakout
+        run: |
+          python3 - <<'PY'
+          import json
+
+          s = open("alert_bot.py").read()
+
+          def rep(old, new, n=1):
+              global s
+              got = s.count(old)
+              assert got == n, "pattern found %d times, expected %d: %r" % (got, n, old[:60])
+              s = s.replace(old, new, n)
+
+          rep("    scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = 0",
+              "    scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = pumped = 0")
+
+          rep('            if not passes(res, c): continue\n            all_pass += 1\n',
+              '            if not passes(res, c): continue\n'
+              '            all_pass += 1\n'
+              '            # user rule (Dec 7 2026): never publish a coin that is up more than max_1h_change_pct in the last hour\n'
+              '            lim1h = c.get("max_1h_change_pct")\n'
+              '            if lim1h is not None:\n'
+              '                _prev, _cur = d["closes"][i - 1], d["closes"][i]\n'
+              '                ch1h = (_cur / _prev - 1.0) * 100.0 if _prev > 0 else 0.0\n'
+              '                if ch1h > lim1h:\n'
+              '                    pumped += 1\n'
+              '                    log("skip %s: up %.1f%% in the last hour (limit %g%%); not published" % (sym, ch1h, lim1h))\n'
+              '                    continue\n')
+
+          rep('"cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d dup=%d cooldown=%d capped=%d"',
+              '"cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d pumped=%d dup=%d cooldown=%d capped=%d"')
+          rep('cond_hits["breakout"], all_pass, dup, cooldown, capped))',
+              'cond_hits["breakout"], all_pass, pumped, dup, cooldown, capped))')
+          open("alert_bot.py", "w").write(s)
+
+          cfg = open("config.json").read()
+          assert cfg.count('"breakout_period": 10') == 1, "breakout_period not found once"
+          cfg = cfg.replace('"breakout_period": 10', '"breakout_period": 3')
+          assert cfg.count('"min_conditions_met": 4,') == 1, "min_conditions_met not found once"
+          cfg = cfg.replace('"min_conditions_met": 4,', '"min_conditions_met": 4,\n  "max_1h_change_pct": 10,')
+          open("config.json", "w").write(cfg)
+          loaded = json.load(open("config.json"))
+          assert loaded["breakout_period"] == 3 and loaded["max_1h_change_pct"] == 10, loaded
+          print("config.json now:", {k: loaded[k] for k in ("breakout_period", "max_1h_change_pct", "required_conditions", "min_conditions_met")})
+
+          t = open("test_alert_bot.py").read()
+          if "class PumpGuard" not in t:
+              block = [
+                  "",
+                  "",
+                  "class PumpGuard(unittest.TestCase):",
+                  '    """User rule, Dec 7 2026: a coin up more than 10% in the last hour is never published."""',
+                  "",
+                  "    def _kl(self, jump):",
+                  "        kl = make_klines()",
+                  "        prev = float(kl[-3][4]); top = prev * jump",
+                  "        kl[-2][4] = str(top); kl[-2][2] = str(top * 1.001)",
+                  "        return kl",
+                  "",
+                  "    def test_blocks_a_coin_up_more_than_10_percent_in_the_last_hour(self):",
+                  "        kl = self._kl(1.12); msgs = []; log = []",
+                  "        d = tempfile.mkdtemp()",
+                  "        b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),",
+                  "              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(kl), sendf=msgs.append, log=log.append)",
+                  "        self.assertEqual(msgs, [], log)",
+                  '        self.assertTrue(any("last hour" in l for l in log), log)',
+                  "",
+                  "    def test_the_guard_is_what_blocks_it(self):",
+                  "        kl = self._kl(1.12); msgs = []; log = []",
+                  "        d = tempfile.mkdtemp()",
+                  "        b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),",
+                  "              c=dict(CFG, max_1h_change_pct=None), getf=fake_get(kl), sendf=msgs.append, log=log.append)",
+                  "        self.assertEqual(len(msgs), 1, log)",
+                  "",
+                  "    def test_a_coin_below_the_limit_still_publishes(self):",
+                  "        msgs = []; log = []",
+                  "        d = tempfile.mkdtemp()",
+                  "        b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),",
+                  "              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(make_klines()), sendf=msgs.append, log=log.append)",
+                  "        self.assertEqual(len(msgs), 1, log)",
+                  "",
+              ]
+              open("test_alert_bot.py", "w").write(t + "\n".join(block))
+          print("test file patched")
+          PY
+      - name: Tests must pass
+        run: python3 -m unittest -q test_alert_bot test_history
+      - name: Commit
+        run: |
+          git config user.name "alert-bot"; git config user.email "alert-bot@users.noreply.github.com"
+          git add alert_bot.py config.json test_alert_bot.py
+          if git diff --cached --quiet; then echo "nothing to commit"; else git commit -m "filter: block coins up more than 10% in the last hour; breakout window 10 -> 3 candles"; git push; fi
