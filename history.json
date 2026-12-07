@@ -414,6 +414,17 @@
    "sym": "GTCUSDT",
    "t0": 1795917600000
   },
+  "GUSDT|1h|1796623200000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1352,
+   "p": 0.00266,
+   "posted": 1796630391018,
+   "sl": null,
+   "sym": "GUSDT",
+   "t0": 1796623200000
+  },
   "IOTAUSDT|1h|1796090400000": {
    "approx": true,
    "best": 5.02,
