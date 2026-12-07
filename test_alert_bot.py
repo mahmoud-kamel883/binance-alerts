@@ -311,3 +311,35 @@ class LivePrice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class PumpGuard(unittest.TestCase):
+    """User rule, Dec 7 2026: a coin up more than 10% in the last hour is never published."""
+
+    def _kl(self, jump):
+        kl = make_klines()
+        prev = float(kl[-3][4]); top = prev * jump
+        kl[-2][4] = str(top); kl[-2][2] = str(top * 1.001)
+        return kl
+
+    def test_blocks_a_coin_up_more_than_10_percent_in_the_last_hour(self):
+        kl = self._kl(1.12); msgs = []; log = []
+        d = tempfile.mkdtemp()
+        b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),
+              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(kl), sendf=msgs.append, log=log.append)
+        self.assertEqual(msgs, [], log)
+        self.assertTrue(any("last hour" in l for l in log), log)
+
+    def test_the_guard_is_what_blocks_it(self):
+        kl = self._kl(1.12); msgs = []; log = []
+        d = tempfile.mkdtemp()
+        b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),
+              c=dict(CFG, max_1h_change_pct=None), getf=fake_get(kl), sendf=msgs.append, log=log.append)
+        self.assertEqual(len(msgs), 1, log)
+
+    def test_a_coin_below_the_limit_still_publishes(self):
+        msgs = []; log = []
+        d = tempfile.mkdtemp()
+        b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),
+              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(make_klines()), sendf=msgs.append, log=log.append)
+        self.assertEqual(len(msgs), 1, log)

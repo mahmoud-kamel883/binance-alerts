@@ -452,7 +452,7 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     sent = failures = 0; stopped = None
     paused = panel_paused(log)
     if paused: log("paused from the control panel: no new alerts this run (follow-ups still run)")
-    scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = 0
+    scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = pumped = 0
     cond_hits = {k: 0 for k in ("rsi_recovery", "above_ma", "volume_spike", "breakout")}
     try:
         failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path_for(state_path))
@@ -472,6 +472,15 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 if _cv: cond_hits[_ck] = cond_hits.get(_ck, 0) + 1
             if not passes(res, c): continue
             all_pass += 1
+            # user rule (Dec 7 2026): never publish a coin that is up more than max_1h_change_pct in the last hour
+            lim1h = c.get("max_1h_change_pct")
+            if lim1h is not None:
+                _prev, _cur = d["closes"][i - 1], d["closes"][i]
+                ch1h = (_cur / _prev - 1.0) * 100.0 if _prev > 0 else 0.0
+                if ch1h > lim1h:
+                    pumped += 1
+                    log("skip %s: up %.1f%% in the last hour (limit %g%%); not published" % (sym, ch1h, lim1h))
+                    continue
             eid = event_id(sym, c["interval"], k[i][0])
             cap = c.get("max_alerts_per_day"); today = cairo_day(now_ms)
             if cap and st.get("daily", {}).get(today, 0) + sent >= cap and not dry:
@@ -523,9 +532,9 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     except Exception:
         wl_n = 0
     log("scan: watchlist=%d candidates=%d evaluated=%d short=%d stale=%d "
-        "cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d dup=%d cooldown=%d capped=%d"
+        "cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d pumped=%d dup=%d cooldown=%d capped=%d"
         % (wl_n, scanned, evaluated, short, stale, cond_hits["rsi_recovery"], cond_hits["above_ma"],
-           cond_hits["volume_spike"], cond_hits["breakout"], all_pass, dup, cooldown, capped))
+           cond_hits["volume_spike"], cond_hits["breakout"], all_pass, pumped, dup, cooldown, capped))
     log(f"done: alerts={sent} failures={failures} stopped={stopped} mode={'dry' if dry else 'live'}")
     return {"sent": sent, "failures": failures, "stopped": stopped}
 

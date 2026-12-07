@@ -23,7 +23,7 @@
   "ma_period": 50,
   "volume_period": 20,
   "volume_multiple": 2.0,
-  "breakout_period": 10,
+  "breakout_period": 3,
   "required_conditions": [
     "rsi_recovery",
     "above_ma",
@@ -31,6 +31,7 @@
     "breakout"
   ],
   "min_conditions_met": 4,
+  "max_1h_change_pct": 10,
   "cooldown_candles": 12,
   "max_alerts_per_run": 5,
   "reference_levels_pct": [
