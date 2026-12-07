@@ -23,6 +23,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Sync latest state before scanning
+        # A queued run keeps the commit from its trigger time; without this it reads stale
+        # state and can post a follow-up another run already posted (duplicate, Dec 7 2026).
+        run: git fetch --no-tags origin main && git reset --hard FETCH_HEAD
       - name: Run alert script
         run: python3 -m unittest -q test_alert_bot test_history && python3 alert_bot.py
         env:
