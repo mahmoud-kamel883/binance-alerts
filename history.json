@@ -974,6 +974,17 @@
    "sym": "ZENUSDT",
    "t0": 1795957200000
   },
+  "ZKPUSDT|1h|1796630400000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1354,
+   "p": 0.0236,
+   "posted": 1796637520543,
+   "sl": null,
+   "sym": "ZKPUSDT",
+   "t0": 1796630400000
+  },
   "ZKUSDT|1h|1796295600000": {
    "approx": true,
    "best": 8.66,
