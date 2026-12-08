@@ -1,0 +1,36 @@
+name: prebreakout-watchlist
+# Measurement only: logs a daily pre-breakout watchlist and scores it after 24h.
+# Never posts to Telegram and never touches config.json / state.json / history.json.
+on:
+  schedule:
+    - cron: "12 5 * * *"   # daily 05:12 UTC = 07:12 EET
+  workflow_dispatch:
+concurrency:
+  group: prebreakout
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync latest
+        run: git fetch --no-tags origin main && git reset --hard FETCH_HEAD
+      - name: Log watchlist and score entries older than 24h
+        run: python3 prebreakout_watch.py
+      - name: Commit append-only log
+        if: always()
+        run: |
+          git config user.name "prebreakout-log"; git config user.email "prebreakout-log@users.noreply.github.com"
+          git add prebreakout_log.jsonl 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "prebreakout log"
+            for i in 1 2 3 4 5; do
+              if git pull --rebase -X theirs origin main && git push; then exit 0; fi
+              git rebase --abort 2>/dev/null || true
+              sleep $((RANDOM % 8 + 3))
+            done
+            echo "log push failed after retries"; exit 1
+          fi
