@@ -1,0 +1,44 @@
+name: manual-alert
+# One-off manual publish for a symbol the user explicitly asked for. Bypasses the entry filters
+# but registers the trade in state.json + history.json so the follow-up engine tracks it, and
+# counts against the day's cap. Never changes config.json.
+on:
+  workflow_dispatch:
+    inputs:
+      symbol:
+        description: "Symbol to publish once in the normal alert format (e.g. LINEAUSDT)"
+        required: true
+        type: string
+concurrency:
+  group: binance-alerts      # same group as alert.yml: never overlaps a scheduled run
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync latest state
+        run: git fetch --no-tags origin main && git reset --hard FETCH_HEAD
+      - name: Publish the manual alert
+        run: python3 manual_alert.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
+          MANUAL_SYMBOL: ${{ inputs.symbol }}
+      - name: Save state (tracked entry)
+        if: always()
+        run: |
+          git config user.name "alert-bot"; git config user.email "alert-bot@users.noreply.github.com"
+          git add state.json history.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "state"
+            for i in 1 2 3 4 5; do
+              if git pull --rebase -X theirs origin main && git push; then exit 0; fi
+              git rebase --abort 2>/dev/null || true
+              sleep $((RANDOM % 8 + 3))
+            done
+            echo "state push failed after retries"; exit 1
+          fi
