@@ -90,6 +90,27 @@ def btc_ok(getf, now_ms, c, log=print):
     if not ok: log("btc filter: BTC is below its average; no new alerts this run")
     return ok
 
+def trend_ok(getf, sym, now_ms, c, log=print):
+    """Trend filter (Dec 8 2026): the last CLOSED 4h candle must close above the EMA of its ma_period.
+    Off unless config enables it. Fails closed (False) on any data problem, and says why in the log."""
+    t = c.get("trend_filter")
+    if not t or not t.get("enabled"): return True
+    n = t.get("ma_period", 200)
+    try:
+        k = getf("/api/v3/klines", {"symbol": sym, "interval": t.get("interval", "4h"), "limit": n + 30})
+    except RateLimited: raise
+    except Exception as e:
+        log(f"trend filter {sym}: 4h data unavailable ({type(e).__name__}); signal skipped"); return False
+    closes = [float(x[4]) for x in k if x[6] < now_ms]
+    if len(closes) < n + 1:
+        log(f"trend filter {sym}: not enough closed 4h candles; signal skipped"); return False
+    a = 2.0 / (n + 1); e = sum(closes[:n]) / n
+    for v in closes[n:]: e = v * a + e * (1 - a)
+    if closes[-1] <= e:
+        log(f"trend filter {sym}: 4h close {closes[-1]:g} is below EMA{n} {e:.6g}; not published")
+        return False
+    return True
+
 def passes(res, c=None):
     c = c or CFG
     return all(res[x] for x in c["required_conditions"]) and sum(res.values()) >= c["min_conditions_met"]
@@ -460,7 +481,7 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     sent = failures = 0; stopped = None
     paused = panel_paused(log)
     if paused: log("paused from the control panel: no new alerts this run (follow-ups still run)")
-    scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = pumped = 0
+    scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = pumped = trend_blocked = 0
     cond_hits = {k: 0 for k in ("rsi_recovery", "above_ma", "volume_spike", "breakout")}
     try:
         failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path_for(state_path))
@@ -480,6 +501,8 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 if _cv: cond_hits[_ck] = cond_hits.get(_ck, 0) + 1
             if not passes(res, c): continue
             all_pass += 1
+            if not trend_ok(getf, sym, now_ms, c, log):
+                trend_blocked += 1; continue
             # user rule (Dec 7 2026): never publish a coin that is up more than max_1h_change_pct in the last hour
             lim1h = c.get("max_1h_change_pct")
             if lim1h is not None:
@@ -540,9 +563,9 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     except Exception:
         wl_n = 0
     log("scan: watchlist=%d candidates=%d evaluated=%d short=%d stale=%d "
-        "cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d pumped=%d dup=%d cooldown=%d capped=%d"
+        "cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d trend_blocked=%d pumped=%d dup=%d cooldown=%d capped=%d"
         % (wl_n, scanned, evaluated, short, stale, cond_hits["rsi_recovery"], cond_hits["above_ma"],
-           cond_hits["volume_spike"], cond_hits["breakout"], all_pass, pumped, dup, cooldown, capped))
+           cond_hits["volume_spike"], cond_hits["breakout"], all_pass, trend_blocked, pumped, dup, cooldown, capped))
     log(f"done: alerts={sent} failures={failures} stopped={stopped} mode={'dry' if dry else 'live'}")
     return {"sent": sent, "failures": failures, "stopped": stopped}
 
