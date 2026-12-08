@@ -11,3 +11,16 @@
 {"id": "rb-2026-12-08-5", "kind": "entry", "logged_at": "2026-12-08T05:24:04Z", "logged_at_ms": 1796707444503, "price": 0.000996, "rank": 5, "symbol": "RSRUSDT", "variant": "random"}
 {"id": "rb-2026-12-08-6", "kind": "entry", "logged_at": "2026-12-08T05:24:04Z", "logged_at_ms": 1796707444503, "price": 0.1213, "rank": 6, "symbol": "OPGUSDT", "variant": "random"}
 {"as_of": "2026-12-08T05:24:04Z", "days_logged": 0, "entries_total": 12, "kind": "summary", "ma_vol": {"n": 0}, "random": {"n": 0}}
+{"bar_close": "2026-12-08T07:00:00Z", "id": "pb-2026-12-08-1", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "ma50": 6.2416, "price": 7.88, "rank": 1, "symbol": "NMRUSDT", "variant": "ma_vol", "vol_ratio": 110.94}
+{"bar_close": "2026-12-08T07:00:00Z", "id": "pb-2026-12-08-2", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "ma50": 1.0377, "price": 1.044, "rank": 2, "symbol": "ATOMUSDT", "variant": "ma_vol", "vol_ratio": 34.2}
+{"bar_close": "2026-12-08T07:00:00Z", "id": "pb-2026-12-08-3", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "ma50": 0.0101436, "price": 0.0113, "rank": 3, "symbol": "ACTUSDT", "variant": "ma_vol", "vol_ratio": 13.67}
+{"bar_close": "2026-12-08T07:00:00Z", "id": "pb-2026-12-08-4", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "ma50": 0.13544, "price": 0.145, "rank": 4, "symbol": "RADUSDT", "variant": "ma_vol", "vol_ratio": 10.43}
+{"bar_close": "2026-12-08T07:00:00Z", "id": "pb-2026-12-08-5", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "ma50": 0.103756, "price": 0.1087, "rank": 5, "symbol": "PROVEUSDT", "variant": "ma_vol", "vol_ratio": 7.99}
+{"bar_close": "2026-12-08T07:00:00Z", "id": "pb-2026-12-08-6", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "ma50": 0.020135399999999998, "price": 0.02066, "rank": 6, "symbol": "WALUSDT", "variant": "ma_vol", "vol_ratio": 7.3}
+{"id": "rb-2026-12-08-1", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "price": 0.00573, "rank": 1, "symbol": "TFUELUSDT", "variant": "random"}
+{"id": "rb-2026-12-08-2", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "price": 0.2668, "rank": 2, "symbol": "VIRTUALUSDT", "variant": "random"}
+{"id": "rb-2026-12-08-3", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "price": 0.1075, "rank": 3, "symbol": "PROVEUSDT", "variant": "random"}
+{"id": "rb-2026-12-08-4", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "price": 0.02606, "rank": 4, "symbol": "SUSDT", "variant": "random"}
+{"id": "rb-2026-12-08-5", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "price": 0.0305, "rank": 5, "symbol": "PARTIUSDT", "variant": "random"}
+{"id": "rb-2026-12-08-6", "kind": "entry", "logged_at": "2026-12-08T07:49:49Z", "logged_at_ms": 1796716189616, "price": 0.04041, "rank": 6, "symbol": "AWEUSDT", "variant": "random"}
+{"as_of": "2026-12-08T07:49:49Z", "days_logged": 1, "entries_total": 24, "kind": "summary", "ma_vol": {"n": 0}, "random": {"n": 0}}
