@@ -1,0 +1,106 @@
+name: apply-patch
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: binance-alerts
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the silent-stop rule, then test it
+        run: |
+          cat > /tmp/apply_patch.py <<'PYEOF'
+          import sys, json
+
+          def patch(path, edits):
+              s = open(path, encoding="utf-8").read()
+              for old, new in edits:
+                  n = s.count(old)
+                  assert n == 1, "anchor count %d for %r" % (n, old[:60])
+                  s = s.replace(old, new)
+              open(path, "w", encoding="utf-8").write(s)
+
+          A = "alert_bot.py"
+          edits = [
+          ("""            if hit is not None:
+                          log(("[DRY-RUN stop] " if dry else "[SEND stop] ") + SL_TEXT + "\\n---")
+                          sent_stop = dry
+                          if not dry:""",
+           """            if hit is not None:
+                          # Mahmoud's rule (Dec 8 2026): a trade that already posted at least one target is
+                          # closed silently when the stop condition triggers; nothing goes to the channel.
+                          silent = bool(t.get("done"))
+                          if silent:
+                              log(f"[SILENT stop] {eid}: closed at the stop, no post (targets already posted: {t.get('done')})")
+                          else:
+                              log(("[DRY-RUN stop] " if dry else "[SEND stop] ") + SL_TEXT + "\\n---")
+                          sent_stop = dry or silent
+                          if not dry and not silent:"""),
+          ("""                    if rec is not None:
+                                  rec["sl_alert"] = hit
+                                  rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped\"""",
+           """                    if rec is not None:
+                                  rec["sl_alert"] = hit
+                                  rec["stop_posted"] = not silent
+                                  rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped\""""),
+          ("""                        if hist is not None: save_history(hist, history_path, now_ms); dirty = False
+                                  posted += 1
+                                  if posted >= 10:
+                                      if dirty and hist is not None: save_history(hist, history_path, now_ms)
+                                      return fails
+                          continue""",
+           """                        if hist is not None: save_history(hist, history_path, now_ms); dirty = False
+                                  if not silent:
+                                      posted += 1
+                                      if posted >= 10:
+                                          if dirty and hist is not None: save_history(hist, history_path, now_ms)
+                                          return fails
+                          continue"""),
+          ]
+          patch(A, edits)
+
+          NEW_TEST = '''    def test_stop_is_silent_when_a_target_already_posted(self):
+                  import os, tempfile
+                  os.environ["TELEGRAM_CHAT_ID"] = "@chan"
+                  c = dict(b.CFG); t0 = 999_999_960_000
+                  # e1 already posted TP1 (done [0]); e2 never hit a target
+                  st = {"sent": {}, "tracked": {
+                      "e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7, "done": [0]},
+                      "e2": {"sym": "BBBUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 8, "done": []}}}
+                  def getf(p, q=None):
+                      if q and q.get("interval") == "12h":
+                          return [[t0 - 12 * 3600000, "100", "100", "92", "92.5", "0", t0 + 12 * 3600000 - 1]]  # closes below 93
+                      return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
+                  sent = []; sent_fn = lambda m, r=None: sent.append((m, r))
+                  d = tempfile.mkdtemp(); path = os.path.join(d, "state.json"); hp = os.path.join(d, "history.json")
+                  b.follow_ups(st, t0 + 13 * 3600000, False, path, getf, sent_fn, c, lambda *a: None)
+                  self.assertEqual(sent, [(b.SL_TEXT, 8)])        # only e2, which never hit a target, posts
+                  self.assertEqual(st["tracked"], {})             # both stops confirmed: following ends here
+                  h = b.load_history(hp)["alerts"]
+                  self.assertEqual(h["e1"]["reason"], "stopped")
+                  self.assertFalse(h["e1"]["stop_posted"])        # suppressed: a target had already posted
+                  self.assertEqual(h["e1"]["sl_alert"], t0 - 12 * 3600000)
+                  self.assertTrue(h["e2"]["stop_posted"])         # kept in the record as a real stop post
+                  b.follow_ups(st, t0 + 14 * 3600000, False, path, getf, sent_fn, c, lambda *a: None)
+                  self.assertEqual(len(sent), 1)                  # nothing more for either alert
+
+          '''
+          T = "test_alert_bot.py"
+          patch(T, [("    def test_stop_alert_ignores_a_wick_through_the_stop(self):", NEW_TEST + "    def test_stop_alert_ignores_a_wick_through_the_stop(self):")])
+          print("patched both files")
+          PYEOF
+          python3 /tmp/apply_patch.py
+          python3 -m unittest -q test_alert_bot test_history
+      - name: Commit and push
+        run: |
+          git config user.name "alert-bot"
+          git config user.email "alert-bot@users.noreply.github.com"
+          git add alert_bot.py test_alert_bot.py
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "silent stop: no stop post when a target already posted"
+          git push
