@@ -416,3 +416,14 @@ class TrendFilter(unittest.TestCase):
         self.assertTrue(b.CFG["trend_filter"]["enabled"])
         self.assertEqual(b.CFG["trend_filter"]["ma_period"], 200)
         self.assertEqual(b.CFG["max_alerts_per_day"], 5)
+
+    def test_live_config_entry_settings(self):
+        """Dec 8 2026: ma_period 20 and rsi_cross_level 45; everything else stays as it was."""
+        self.assertEqual(b.CFG["ma_period"], 20)
+        self.assertEqual(b.CFG["rsi_cross_level"], 45)
+        self.assertEqual(b.CFG["volume_multiple"], 1.5)
+        self.assertEqual(b.CFG["max_alerts_per_day"], 5)
+        self.assertTrue(b.CFG["trend_filter"]["enabled"])
+        self.assertEqual(b.CFG["trend_filter"]["ma_period"], 200)
+        self.assertNotIn("record_tp1_result", b.CFG)
+        self.assertNotIn("exit_at_tp1", b.CFG)
