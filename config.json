@@ -18,9 +18,9 @@
     "DAIUSDT"
   ],
   "rsi_period": 14,
-  "rsi_cross_level": 40,
+  "rsi_cross_level": 45,
   "rsi_lookback": 6,
-  "ma_period": 50,
+  "ma_period": 20,
   "volume_period": 20,
   "volume_multiple": 1.5,
   "trend_filter": { "enabled": true, "interval": "4h", "ma_period": 200 },
