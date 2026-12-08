@@ -481,6 +481,17 @@
    "sym": "LINEAUSDT",
    "t0": 1796504399999
   },
+  "LINEAUSDT|1h|1796734800000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1374,
+   "p": 0.001948,
+   "posted": 1796739439208,
+   "sl": null,
+   "sym": "LINEAUSDT",
+   "t0": 1796734800000
+  },
   "LUNAUSDT|1h|1796076000000": {
    "approx": true,
    "best": 2.57,
