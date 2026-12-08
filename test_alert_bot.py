@@ -25,7 +25,7 @@ def make_klines(n=120, signal=True):
     return k
 
 CFG = dict(b.CFG, watchlist_file=None, required_conditions=["rsi_recovery", "volume_spike"], min_conditions_met=2, rsi_cross_level=40,
-           rsi_lookback=8, cooldown_candles=3, top_n=1, max_alerts_per_run=5, btc_filter=None)
+           rsi_lookback=8, cooldown_candles=3, top_n=1, max_alerts_per_run=5, btc_filter=None, trend_filter=None)
 
 def fake_get(klines):
     def g(path, params=None):
@@ -368,3 +368,51 @@ class PumpGuard(unittest.TestCase):
         b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),
               c=dict(CFG, max_1h_change_pct=10), getf=fake_get(make_klines()), sendf=msgs.append, log=log.append)
         self.assertEqual(len(msgs), 1, log)
+
+
+class TrendFilter(unittest.TestCase):
+    """Dec 8 2026: a signal is dropped when the last closed 4h candle is below its EMA, and the
+    filter is inert unless the config turns it on."""
+
+    def _series(self, rising, n=200):
+        k = []; t0 = (NOW - NOW % IV) - n * IV; p = 100.0
+        for i in range(n):
+            p *= 1.002 if (rising or i < 150) else 0.99
+            k.append([t0 + i * IV, str(p), str(p * 1.001), str(p * 0.999), str(p), "1", t0 + i * IV + IV - 1])
+        return k
+
+    def _go(self, rising=True, enabled=True, four_h=None, ma=50):
+        d = tempfile.mkdtemp(); msgs = []; log = []
+        base = make_klines()
+        def g(path, params=None):
+            if params and params.get("interval") == "4h":
+                return four_h if four_h is not None else self._series(rising)
+            return fake_get(base)(path, params)
+        b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, "state.json"),
+              c=dict(CFG, trend_filter={"enabled": enabled, "interval": "4h", "ma_period": ma}),
+              getf=g, sendf=msgs.append, log=log.append)
+        return msgs, log
+
+    def test_blocks_when_4h_price_is_below_its_ema(self):
+        msgs, log = self._go(rising=False)
+        self.assertEqual(msgs, [], log)
+        self.assertTrue(any("trend filter" in l for l in log), log)
+
+    def test_allows_when_4h_price_is_above_its_ema(self):
+        msgs, log = self._go(rising=True)
+        self.assertEqual(len(msgs), 1, log)
+
+    def test_filter_is_inert_when_disabled(self):
+        msgs, log = self._go(rising=False, enabled=False)
+        self.assertEqual(len(msgs), 1, log)
+
+    def test_fails_closed_without_enough_4h_candles(self):
+        msgs, log = self._go(four_h=self._series(True, n=10), ma=50)
+        self.assertEqual(msgs, [], log)
+        self.assertTrue(any("not enough closed 4h candles" in l for l in log), log)
+
+    def test_live_config_turns_the_filter_on_at_1_5x_volume(self):
+        self.assertEqual(b.CFG["volume_multiple"], 1.5)
+        self.assertTrue(b.CFG["trend_filter"]["enabled"])
+        self.assertEqual(b.CFG["trend_filter"]["ma_period"], 200)
+        self.assertEqual(b.CFG["max_alerts_per_day"], 5)
