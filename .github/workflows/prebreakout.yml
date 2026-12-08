@@ -1,6 +1,8 @@
 name: prebreakout-watchlist
 # Measurement only: logs a daily pre-breakout watchlist and scores it after 24h.
 # Never posts to Telegram and never touches config.json / state.json / history.json.
+# Fixed collection window: stops collecting after 2026-12-21T12:00Z, then only
+# finishes scoring and disables its own schedule.
 on:
   schedule:
     - cron: "30 6 * * *"   # daily 06:30 UTC = 08:30 EET (after the 06:00 UTC bar close, so 24h scoring lands the next day)
@@ -10,6 +12,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: write
+  actions: write
 jobs:
   log:
     runs-on: ubuntu-latest
@@ -18,7 +21,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Sync latest
         run: git fetch --no-tags origin main && git reset --hard FETCH_HEAD
-      - name: Log watchlist and score entries older than 24h
+      - name: Log watchlist and score entries whose 24 bars are closed
+        id: run
         run: python3 prebreakout_watch.py
       - name: Commit append-only log
         if: always()
@@ -34,3 +38,8 @@ jobs:
             done
             echo "log push failed after retries"; exit 1
           fi
+      - name: Disable this workflow once the trial is complete
+        if: steps.run.outputs.done == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/prebreakout.yml/disable"
