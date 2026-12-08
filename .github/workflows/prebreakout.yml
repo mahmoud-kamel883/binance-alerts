@@ -3,7 +3,7 @@ name: prebreakout-watchlist
 # Never posts to Telegram and never touches config.json / state.json / history.json.
 on:
   schedule:
-    - cron: "12 5 * * *"   # daily 05:12 UTC = 07:12 EET
+    - cron: "30 6 * * *"   # daily 06:30 UTC = 08:30 EET (after the 06:00 UTC bar close, so 24h scoring lands the next day)
   workflow_dispatch:
 concurrency:
   group: prebreakout
