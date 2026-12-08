@@ -135,7 +135,10 @@ def main():
     # ---------- 2. score entries older than 24h ----------
     sc = []
     for e in entries:
-        if e["id"] in scored or now_ms - int(e["logged_at_ms"]) < H24:
+        # 23h, not 24h: the daily run logs entries a couple of minutes after it starts,
+        # so a strict 24h check would skip them until the run after next. The real gate
+        # is the 24 complete forward bars below.
+        if e["id"] in scored or now_ms - int(e["logged_at_ms"]) < 23 * 3600 * 1000:
             continue
         k = klines(e["symbol"], startTime=int(e["logged_at_ms"]) - 3600 * 1000, limit=30)
         if not k:
