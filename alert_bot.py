@@ -349,9 +349,15 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
             stop = t["p"] * (1 - sl_pct / 100.0)
             hit = sl_close_hit(getf, t["sym"], post_ms, now_ms, stop)
             if hit is not None:
-                log(("[DRY-RUN stop] " if dry else "[SEND stop] ") + SL_TEXT + "\n---")
-                sent_stop = dry
-                if not dry:
+                # Mahmoud's rule (Dec 8 2026): a trade that already posted at least one target is
+                # closed silently when the stop condition triggers; nothing goes to the channel.
+                silent = bool(t.get("done"))
+                if silent:
+                    log(f"[SILENT stop] {eid}: closed at the stop, no post (targets already posted: {t.get('done')})")
+                else:
+                    log(("[DRY-RUN stop] " if dry else "[SEND stop] ") + SL_TEXT + "\n---")
+                sent_stop = dry or silent
+                if not dry and not silent:
                     try:
                         sendf(SL_TEXT, t["msg"]) if t.get("msg") else sendf(SL_TEXT)
                         sent_stop = True
@@ -365,15 +371,17 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                     t["sl_alert"] = hit
                     if rec is not None:
                         rec["sl_alert"] = hit
+                        rec["stop_posted"] = not silent
                         rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped"
                     if not dry:
                         del tr[eid]                      # stop confirmed: following ends here
                         save_state(state_path, st, now_ms)
                         if hist is not None: save_history(hist, history_path, now_ms); dirty = False
-                        posted += 1
-                        if posted >= 10:
-                            if dirty and hist is not None: save_history(hist, history_path, now_ms)
-                            return fails
+                        if not silent:
+                            posted += 1
+                            if posted >= 10:
+                                if dirty and hist is not None: save_history(hist, history_path, now_ms)
+                                return fails
                 continue
         for i in todo:
             if scan["levels"][pcts[i]] is None: break
