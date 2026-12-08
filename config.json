@@ -22,7 +22,8 @@
   "rsi_lookback": 6,
   "ma_period": 50,
   "volume_period": 20,
-  "volume_multiple": 2.0,
+  "volume_multiple": 1.5,
+  "trend_filter": { "enabled": true, "interval": "4h", "ma_period": 200 },
   "breakout_period": 3,
   "required_conditions": [
     "rsi_recovery",
