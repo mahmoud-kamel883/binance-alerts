@@ -935,6 +935,17 @@
    "sym": "SXTUSDT",
    "t0": 1796713199999
   },
+  "SXTUSDT|1h|1796792400000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1379,
+   "p": 0.00679,
+   "posted": 1796799147139,
+   "sl": null,
+   "sym": "SXTUSDT",
+   "t0": 1796792400000
+  },
   "TAOUSDT|1h|1795964400000": {
    "approx": true,
    "best": 2.55,
