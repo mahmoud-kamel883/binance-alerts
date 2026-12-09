@@ -637,6 +637,17 @@
    "sym": "OPGUSDT",
    "t0": 1796565599999
   },
+  "OPUSDT|1h|1796850000000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1387,
+   "p": 0.0623,
+   "posted": 1796854254671,
+   "sl": null,
+   "sym": "OPUSDT",
+   "t0": 1796850000000
+  },
   "PARTIUSDT|1h|1795878000000": {
    "approx": true,
    "best": 26.6,
