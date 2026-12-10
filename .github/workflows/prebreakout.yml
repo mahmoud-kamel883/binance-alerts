@@ -5,7 +5,7 @@ name: prebreakout-watchlist
 # finishes scoring and disables its own schedule.
 on:
   schedule:
-    - cron: "30 6 * * *"   # daily 06:30 UTC = 08:30 EET (after the 06:00 UTC bar close, so 24h scoring lands the next day)
+    - cron: "37 6 * * *"   # daily 06:37 UTC = 08:37 EET (after the 06:00 UTC bar close, so 24h scoring lands the next day)
   workflow_dispatch:
 concurrency:
   group: prebreakout
