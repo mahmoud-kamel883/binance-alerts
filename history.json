@@ -427,6 +427,17 @@
    "sym": "ETHUSDT",
    "t0": 1796076000000
   },
+  "GALAUSDT|1h|1796990400000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1409,
+   "p": 0.001152,
+   "posted": 1796996326369,
+   "sl": null,
+   "sym": "GALAUSDT",
+   "t0": 1796990400000
+  },
   "GRAMUSDT|1h|1796076000000": {
    "approx": true,
    "best": 4.95,
