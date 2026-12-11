@@ -4,8 +4,6 @@ name: prebreakout-watchlist
 # Fixed collection window: stops collecting after 2026-12-21T12:00Z, then only
 # finishes scoring and disables its own schedule.
 on:
-  schedule:
-    - cron: "37 6 * * *"   # daily 06:37 UTC = 08:37 EET (after the 06:00 UTC bar close, so 24h scoring lands the next day)
   workflow_dispatch:
 concurrency:
   group: prebreakout
