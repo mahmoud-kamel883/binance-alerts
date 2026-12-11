@@ -1,5 +1,16 @@
 {
  "alerts": {
+  "ACTUSDT|1h|1796983200000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1407,
+   "p": 0.01205,
+   "posted": 1796990117565,
+   "sl": null,
+   "sym": "ACTUSDT",
+   "t0": 1796983200000
+  },
   "ALGOUSDT|1h|1795964400000": {
    "approx": true,
    "best": 3.64,
