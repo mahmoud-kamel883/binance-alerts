@@ -1196,6 +1196,17 @@
    "sym": "WUSDT",
    "t0": 1795957200000
   },
+  "XECUSDT|1h|1797058800000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1420,
+   "p": 4.62e-06,
+   "posted": 1797064938727,
+   "sl": null,
+   "sym": "XECUSDT",
+   "t0": 1797058800000
+  },
   "XPLUSDT|1h|1796090400000": {
    "approx": true,
    "best": 6.4,
