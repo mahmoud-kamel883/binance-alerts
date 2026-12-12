@@ -100,6 +100,17 @@
    "sym": "APTUSDT",
    "t0": 1795964400000
   },
+  "APTUSDT|1h|1797102000000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1428,
+   "p": 0.3374,
+   "posted": 1797107959448,
+   "sl": null,
+   "sym": "APTUSDT",
+   "t0": 1797102000000
+  },
   "ARUSDT|1h|1796083200000": {
    "approx": true,
    "best": 5.39,
