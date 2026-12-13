@@ -1042,6 +1042,17 @@
    "sym": "SAPIENUSDT",
    "t0": 1796076000000
   },
+  "SAPIENUSDT|1h|1797195600000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1443,
+   "p": 0.0344,
+   "posted": 1797199367198,
+   "sl": null,
+   "sym": "SAPIENUSDT",
+   "t0": 1797195600000
+  },
   "SENTUSDT|1h|1796562000000": {
    "best": 16.86,
    "closed": true,
