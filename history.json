@@ -770,6 +770,17 @@
    "sym": "NMRUSDT",
    "t0": 1797173999999
   },
+  "NMRUSDT|1h|1797174000000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1442,
+   "p": 8.15,
+   "posted": 1797177647952,
+   "sl": null,
+   "sym": "NMRUSDT",
+   "t0": 1797174000000
+  },
   "ONDOUSDT|1h|1795910400000": {
    "approx": true,
    "best": 2.08,
