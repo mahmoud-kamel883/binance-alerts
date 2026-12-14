@@ -62,10 +62,12 @@ def build_text(sym, entry, pcts, stop_pct):
         "",
     ]
     for i, p in enumerate(pcts, 1):
-        lines.append("%d ➜ %s" % (i, _num(entry * (1 + p / 100.0))))
+        # "1: price" — no arrow and no "TP": X reorders a line that starts with an RTL-neutral arrow,
+        # which pushed the number to the end. Every line here starts with a Latin letter or a digit.
+        lines.append("%d: %s" % (i, _num(entry * (1 + p / 100.0))))
     lines += [
         "",
-        "🛑 Stop  ➜ %s (-%g%%)" % (_num(entry * (1 - stop_pct / 100.0)), stop_pct),
+        "🛑 Stop: %s (-%g%%)" % (_num(entry * (1 - stop_pct / 100.0)), stop_pct),
         "",
         CHANNEL_LINK,
         MARKET_TAGS,
