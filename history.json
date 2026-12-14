@@ -839,6 +839,17 @@
    "sym": "OPGUSDT",
    "t0": 1796565599999
   },
+  "OPGUSDT|1h|1797274800000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1458,
+   "p": 0.1518,
+   "posted": 1797280824759,
+   "sl": null,
+   "sym": "OPGUSDT",
+   "t0": 1797274800000
+  },
   "OPUSDT|1h|1796850000000": {
    "best": 3.21,
    "closed": false,
