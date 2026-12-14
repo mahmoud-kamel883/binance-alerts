@@ -36,6 +36,16 @@ jobs:
           PANEL_STATE_URL: ${{ vars.PANEL_STATE_URL }}
           TEST_POST: ${{ inputs.test_post && '1' || '0' }}
           STATE_SELFTEST: ${{ inputs.state_selftest && '1' || '0' }}
+      - name: Post new alerts to X (off unless X_POST_ENABLED=1 and the X secrets exist)
+        if: always()
+        continue-on-error: true          # an X problem must never fail the alert run
+        run: python3 x_post.py
+        env:
+          X_POST_ENABLED: ${{ vars.X_POST_ENABLED || '0' }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
       - name: Save state (dedupe IDs)
         if: always()
         run: |
