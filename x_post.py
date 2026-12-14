@@ -28,6 +28,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHANNEL_LINK = "https://t.me/binancesignal3"     # approved: channel link before the hashtags, no other links
+MARKET_TAGS = "$btc $eth $bnb"                   # approved Dec 14: market tags line just above the coin hashtag
 WINDOW_MIN = 45                                   # only alerts published this recently are eligible
 TWEET_URL = "https://api.x.com/2/tweets"
 MAX_CHARS = 280
@@ -67,6 +68,7 @@ def build_text(sym, entry, pcts, stop_pct):
         "🛑 Stop  ➜ %s (-%g%%)" % (_num(entry * (1 - stop_pct / 100.0)), stop_pct),
         "",
         CHANNEL_LINK,
+        MARKET_TAGS,
         "",
         "#%s $%s" % (base.lower(), base.lower()),
     ]
