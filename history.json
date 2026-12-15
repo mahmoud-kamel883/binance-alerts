@@ -308,6 +308,17 @@
    "sym": "CFXUSDT",
    "t0": 1795968000000
   },
+  "CFXUSDT|1h|1797357600000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1469,
+   "p": 0.02929,
+   "posted": 1797362971320,
+   "sl": null,
+   "sym": "CFXUSDT",
+   "t0": 1797357600000
+  },
   "CKBUSDT|1h|1796284800000": {
    "approx": true,
    "best": 39.05,
