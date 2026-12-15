@@ -107,7 +107,7 @@
   "APTUSDT|1h|1797102000000": {
    "best": 2.19,
    "closed": false,
-   "last": 0.3238,
+   "last": 0.324,
    "levels": {
     "2": 1797147000000
    },
@@ -351,7 +351,7 @@
   "CKBUSDT|1h|1797156000000": {
    "best": 12.14,
    "closed": false,
-   "last": 0.00132,
+   "last": 0.001314,
    "levels": {
     "10": 1797167220000,
     "2": 1797161940000,
@@ -448,7 +448,8 @@
   },
   "ESPUSDT|1h|1797069600000": {
    "best": 2.31,
-   "closed": false,
+   "closed": true,
+   "closed_at": 1797336012088,
    "last": 0.08531,
    "levels": {
     "2": 1797171780000
@@ -456,7 +457,10 @@
    "msg": 1423,
    "p": 0.09299,
    "posted": 1797073314603,
+   "reason": "stopped",
    "sl": 1797293640000,
+   "sl_alert": 1797292800000,
+   "stop_posted": false,
    "sym": "ESPUSDT",
    "t0": 1797073199999
   },
@@ -618,7 +622,7 @@
   "IOTXUSDT|1h|1797202800000": {
    "best": 5.41,
    "closed": false,
-   "last": 0.003037,
+   "last": 0.00303,
    "levels": {
     "2": 1797216420000,
     "4": 1797231300000
@@ -722,13 +726,17 @@
   },
   "MAGICUSDT|1h|1796857200000": {
    "best": 0.4,
-   "closed": false,
+   "closed": true,
+   "closed_at": 1797336012088,
    "last": 0.0713,
    "levels": {},
    "msg": 1388,
    "p": 0.0741,
    "posted": 1796860963255,
+   "reason": "stopped",
    "sl": null,
+   "sl_alert": 1797292800000,
+   "stop_posted": true,
    "sym": "MAGICUSDT",
    "t0": 1796860799999
   },
@@ -854,7 +862,7 @@
   "OPGUSDT|1h|1797274800000": {
    "best": 3.95,
    "closed": false,
-   "last": 0.1488,
+   "last": 0.1489,
    "levels": {
     "2": 1797282300000
    },
@@ -987,8 +995,9 @@
   },
   "PORTALUSDT|1h|1797246000000": {
    "best": 7.03,
-   "closed": false,
-   "last": 0.01394,
+   "closed": true,
+   "closed_at": 1797336012088,
+   "last": 0.01391,
    "levels": {
     "2": 1797249900000,
     "4": 1797252060000
@@ -996,7 +1005,10 @@
    "msg": 1452,
    "p": 0.01551,
    "posted": 1797249725649,
+   "reason": "stopped",
    "sl": 1797257640000,
+   "sl_alert": 1797292800000,
+   "stop_posted": false,
    "sym": "PORTALUSDT",
    "t0": 1797249599999
   },
@@ -1141,7 +1153,8 @@
   },
   "SENTUSDT|1h|1796976000000": {
    "best": 13.2,
-   "closed": false,
+   "closed": true,
+   "closed_at": 1797336012088,
    "last": 0.02583,
    "levels": {
     "10": 1797095640000,
@@ -1151,7 +1164,10 @@
    "msg": 1404,
    "p": 0.02425,
    "posted": 1796979690471,
+   "reason": "stopped",
    "sl": null,
+   "sl_alert": 1797292800000,
+   "stop_posted": false,
    "sym": "SENTUSDT",
    "t0": 1796979599999
   },
@@ -1231,7 +1247,7 @@
   "SOMIUSDT|1h|1797307200000": {
    "best": 3.19,
    "closed": false,
-   "last": 0.1426,
+   "last": 0.1423,
    "levels": {
     "2": 1797324900000
    },
@@ -1354,7 +1370,7 @@
   "TAOUSDT|1h|1797242400000": {
    "best": 5.46,
    "closed": false,
-   "last": 145.5,
+   "last": 145.7,
    "levels": {
     "2": 1797255180000,
     "4": 1797256140000
@@ -1419,7 +1435,7 @@
   "WINUSDT|1h|1797256800000": {
    "best": 0.8,
    "closed": false,
-   "last": 6.062e-05,
+   "last": 6.063e-05,
    "levels": {},
    "msg": 1457,
    "p": 6.149e-05,
@@ -1427,6 +1443,17 @@
    "sl": null,
    "sym": "WINUSDT",
    "t0": 1797260399999
+  },
+  "WINUSDT|1h|1797332400000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1466,
+   "p": 6.06e-05,
+   "posted": 1797336170924,
+   "sl": null,
+   "sym": "WINUSDT",
+   "t0": 1797335999999
   },
   "WUSDT|1h|1795957200000": {
    "approx": true,
