@@ -208,6 +208,17 @@
    "sym": "BIGTIMEUSDT",
    "t0": 1796353200000
   },
+  "BIGTIMEUSDT|1h|1797433200000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1484,
+   "p": 0.004,
+   "posted": 1797437234421,
+   "sl": null,
+   "sym": "BIGTIMEUSDT",
+   "t0": 1797433200000
+  },
   "BLURUSDT|1h|1796140800000": {
    "approx": true,
    "best": 0.23,
