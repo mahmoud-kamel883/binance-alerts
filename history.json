@@ -939,6 +939,17 @@
    "sym": "PARTIUSDT",
    "t0": 1795878000000
   },
+  "PARTIUSDT|1h|1797411600000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1474,
+   "p": 0.0336,
+   "posted": 1797415442150,
+   "sl": null,
+   "sym": "PARTIUSDT",
+   "t0": 1797411600000
+  },
   "PHAUSDT|1h|1795960800000": {
    "approx": true,
    "best": 3.79,
