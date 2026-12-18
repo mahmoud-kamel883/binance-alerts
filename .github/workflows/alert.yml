@@ -26,7 +26,15 @@ jobs:
       - name: Sync latest state before scanning
         # A queued run keeps the commit from its trigger time; without this it reads stale
         # state and can post a follow-up another run already posted (duplicate, Dec 7 2026).
-        run: git fetch --no-tags origin main && git reset --hard FETCH_HEAD
+        # Retries ride out a runner network stall (one timed out after 300s on Dec 18);
+        # a real failure still fails the run instead of scanning on stale state.
+        run: |
+          for i in 1 2 3; do
+            if git fetch --no-tags origin main && git reset --hard FETCH_HEAD; then exit 0; fi
+            echo "sync attempt $i failed; retrying"
+            sleep 10
+          done
+          echo "sync failed after retries"; exit 1
       - name: Run alert script
         run: python3 -m unittest -q test_alert_bot test_history && python3 alert_bot.py
         env:
