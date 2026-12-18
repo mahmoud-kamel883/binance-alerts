@@ -36,6 +36,13 @@ jobs:
           PANEL_STATE_URL: ${{ vars.PANEL_STATE_URL }}
           TEST_POST: ${{ inputs.test_post && '1' || '0' }}
           STATE_SELFTEST: ${{ inputs.state_selftest && '1' || '0' }}
+      - name: Send trade cards to admin (best effort, never blocks an alert)
+        if: always()
+        continue-on-error: true
+        run: python3 -m pip install --quiet --disable-pip-version-check pillow && python3 card.py --from-git
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_CHAT_ID: ${{ vars.ADMIN_CHAT_ID }}
       - name: Post new alerts to X (off unless X_POST_ENABLED=1 and the X secrets exist)
         if: always()
         continue-on-error: true          # an X problem must never fail the alert run
@@ -50,7 +57,7 @@ jobs:
         if: always()
         run: |
           git config user.name "alert-bot"; git config user.email "alert-bot@users.noreply.github.com"
-          git add state.json history.json 2>/dev/null || true
+          git add state.json history.json cards_sent.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
             git commit -m "state"
             for i in 1 2 3 4 5; do
