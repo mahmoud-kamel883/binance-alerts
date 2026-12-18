@@ -1596,6 +1596,17 @@
    "sym": "TWTUSDT",
    "t0": 1797613200000
   },
+  "VIRTUALUSDT|1h|1797624000000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1520,
+   "p": 0.3021,
+   "posted": 1797629422457,
+   "sl": null,
+   "sym": "VIRTUALUSDT",
+   "t0": 1797624000000
+  },
   "WCTUSDT|1h|1795896000000": {
    "approx": true,
    "best": 7.81,
