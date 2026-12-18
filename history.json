@@ -1602,6 +1602,17 @@
    "sym": "WCTUSDT",
    "t0": 1795896000000
   },
+  "WCTUSDT|1h|1797588000000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1513,
+   "p": 0.02275,
+   "posted": 1797594418200,
+   "sl": null,
+   "sym": "WCTUSDT",
+   "t0": 1797588000000
+  },
   "WINUSDT|1h|1797256800000": {
    "best": 3.35,
    "closed": false,
