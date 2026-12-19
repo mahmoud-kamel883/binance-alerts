@@ -23,7 +23,11 @@
   "ma_period": 20,
   "volume_period": 20,
   "volume_multiple": 1.5,
-  "trend_filter": { "enabled": true, "interval": "4h", "ma_period": 200 },
+  "trend_filter": {
+    "enabled": true,
+    "interval": "4h",
+    "ma_period": 200
+  },
   "breakout_period": 3,
   "required_conditions": [
     "rsi_recovery",
@@ -44,8 +48,16 @@
   "watchlist_file": "watchlist.txt",
   "max_alerts_per_day": 5,
   "btc_regime": {
-  "symbol": "BTCUSDT",
-  "ma_period": 50,
-  "band_pct": 0.5
+    "symbol": "BTCUSDT",
+    "ma_period": 50,
+    "band_pct": 0.5
+  },
+  "halal_filter": {
+    "enabled": true,
+    "file": "halal_list.json",
+    "allow": [
+      "halal"
+    ],
+    "log_excluded": true
   }
 }
