@@ -7,6 +7,11 @@ on:
         description: "Symbol to post once in the normal alert format (e.g. GUSDT)"
         required: true
         type: string
+      extra_chat:
+        description: "Optional second chat id to receive the same message (e.g. -1001499166030)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -23,6 +28,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           MANUAL_SYMBOL: ${{ inputs.symbol }}
+          EXTRA_CHAT_ID: ${{ inputs.extra_chat }}
       - name: Send trade cards to admin (best effort, never blocks the alert)
         if: always()
         continue-on-error: true
