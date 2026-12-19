@@ -115,12 +115,88 @@ def passes(res, c=None):
     c = c or CFG
     return all(res[x] for x in c["required_conditions"]) and sum(res.values()) >= c["min_conditions_met"]
 
+_HALAL_CACHE = {}
+
+def load_halal(c=None):
+    """Load the halal rulings file named by config.halal_filter. Cached per path."""
+    c = c or CFG
+    hf = c.get("halal_filter") or {}
+    fn = hf.get("file")
+    if not hf.get("enabled") or not fn:
+        return None
+    path = os.path.join(HERE, fn)
+    if path in _HALAL_CACHE:
+        return _HALAL_CACHE[path]
+    with open(path) as f:
+        d = json.load(f)
+    raw_over = d.get("overrides") or {}
+    hl = {
+        "source": d.get("source", ""),
+        "symbols": {k.upper(): v for k, v in (d.get("symbols") or {}).items()},
+        "aliases": {k.upper(): v.upper() for k, v in (d.get("aliases") or {}).items()},
+        "overrides": {k.upper(): (v.get("status") if isinstance(v, dict) else v) for k, v in raw_over.items()},
+        "notes": {k.upper(): ((v.get("note") or "") if isinstance(v, dict) else "") for k, v in raw_over.items()},
+        "allow": {str(x).lower() for x in (d.get("allow") or hf.get("allow") or ["halal"])},
+    }
+    _HALAL_CACHE[path] = hl
+    return hl
+
+def halal_status(base, hl):
+    """Ruling for a Binance base asset: override first, then the exact symbol, then the list's aliases."""
+    base = base.upper()
+    if base in hl["overrides"]:
+        return hl["overrides"][base]
+    if base in hl["symbols"]:
+        return hl["symbols"][base]
+    sym = hl["aliases"].get(base)
+    if sym:
+        if sym in hl["overrides"]:
+            return hl["overrides"][sym]
+        return hl["symbols"].get(sym, "not_listed")
+    return "not_listed"
+
+def halal_ruling(sym, c=None, hl=None):
+    """(status, note) for a pair symbol. (None, "") when the filter is off."""
+    c = c or CFG
+    hl = hl if hl is not None else load_halal(c)
+    if hl is None:
+        return None, ""
+    quote = (c.get("quote") or "").upper()
+    up = sym.upper()
+    base = up[:-len(quote)] if quote and up.endswith(quote) else up
+    return halal_status(base, hl), (hl["notes"].get(base) or "")
+
+def halal_filter(rows, c=None, log=print):
+    """Keep only pairs whose ruling is in allow (halal). Returns (kept_rows, stats).
+    A coin with no ruling, a haram ruling, a conditional ruling or a name mismatch is never published."""
+    c = c or CFG
+    hl = load_halal(c)
+    if hl is None:
+        return rows, {}
+    quote = (c.get("quote") or "").upper()
+    kept = []
+    stats = {"allowed": 0, "haram": 0, "conditional": 0, "not_listed": 0}
+    for row in rows:
+        sym = row[1]
+        base = sym.upper()[:-len(quote)] if quote and sym.upper().endswith(quote) else sym.upper()
+        st = halal_status(base, hl)
+        if st in hl["allow"]:
+            kept.append(row)
+            stats["allowed"] += 1
+            continue
+        reason = st if st in ("haram", "conditional") else "not_listed"
+        stats[reason] += 1
+        note = hl["notes"].get(base) or ""
+        log("skip %s: %s in the halal list%s" % (sym, reason, (" (" + note + ")") if note else ""))
+    return kept, stats
+
 def min_len(c=None):
     c = c or CFG
     return max(c["ma_period"], c["breakout_period"], c["volume_period"] + 1, c["rsi_period"] + c["rsi_lookback"] + 2) + c["cooldown_candles"] + 2
 
 def watchlist(c=None):
-    return _watch(get, c or CFG)
+    rows, _ = _watch(get, c or CFG)
+    return rows
 
 def cairo_day(now_ms):
     try:
@@ -509,9 +585,10 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     if paused: log("paused from the control panel: no new alerts this run (follow-ups still run)")
     scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = pumped = trend_blocked = 0
     cond_hits = {k: 0 for k in ("rsi_recovery", "above_ma", "volume_spike", "breakout")}
+    hstats = {}
     try:
         failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path_for(state_path))
-        rows = _watch(getf, c) if (not paused and btc_ok(getf, now_ms, c, log)) else []
+        rows, hstats = _watch(getf, c, log) if (not paused and btc_ok(getf, now_ms, c, log)) else ([], {})
         for qv, sym, chg in rows:
             scanned += 1
             k = getf("/api/v3/klines", {"symbol": sym, "interval": c["interval"], "limit": 120})
@@ -592,7 +669,20 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
         "cond_rsi=%d cond_ma=%d cond_vol=%d cond_breakout=%d all_conditions=%d trend_blocked=%d pumped=%d dup=%d cooldown=%d capped=%d"
         % (wl_n, scanned, evaluated, short, stale, cond_hits["rsi_recovery"], cond_hits["above_ma"],
            cond_hits["volume_spike"], cond_hits["breakout"], all_pass, trend_blocked, pumped, dup, cooldown, capped))
+    if hstats:
+        log("halal filter: allowed=%d haram=%d conditional=%d not_listed=%d"
+            % (hstats.get("allowed", 0), hstats.get("haram", 0),
+               hstats.get("conditional", 0), hstats.get("not_listed", 0)))
     log(f"done: alerts={sent} failures={failures} stopped={stopped} mode={'dry' if dry else 'live'}")
+    rep = os.environ.get("HALAL_REPORT")
+    if rep:
+        try:
+            with open(rep, "w") as f:
+                json.dump({"at": int(time.time() * 1000), "dry": dry, "watchlist": wl_n,
+                           "candidates": scanned, "halal": hstats, "alerts": sent,
+                           "evaluated": evaluated, "all_conditions": all_pass}, f, ensure_ascii=False)
+        except Exception as e:
+            log("halal report write failed: %s" % type(e).__name__)
     return {"sent": sent, "failures": failures, "stopped": stopped}
 
 def _load_watchlist(c):
@@ -601,20 +691,31 @@ def _load_watchlist(c):
     with open(os.path.join(HERE, fn)) as f:
         return {l.strip().upper() for l in f if l.strip() and not l.startswith("#")}
 
-def _watch(getf, c):
+def _watch(getf, c, log=print):
     rows = []
     wl = _load_watchlist(c)
     if wl is not None:   # explicit user list only: no top-N cut, no substitution, no name filters
         # live status check: only pairs Binance reports as TRADING and spot-allowed right now (fails closed on error)
         info = getf("/api/v3/exchangeInfo", {"permissions": "SPOT", "symbolStatus": "TRADING"})
         tradable = {y["symbol"] for y in info["symbols"] if y.get("status") == "TRADING" and y.get("isSpotTradingAllowed", True)}
+        hl = load_halal(c)
+        stats = {"allowed": 0, "haram": 0, "conditional": 0, "not_listed": 0}
         for x in getf("/api/v3/ticker/24hr"):
             s = x["symbol"]
-            if s in tradable and s.endswith(c["quote"]) and s[:-len(c["quote"])] in wl:
-                qv = float(x["quoteVolume"])
-                if qv >= c.get("min_quote_volume_24h", 0): rows.append((qv, s, float(x["priceChangePercent"])))
+            if not (s in tradable and s.endswith(c["quote"]) and s[:-len(c["quote"])] in wl):
+                continue
+            st, note = halal_ruling(s, c, hl)
+            if st is not None and st not in hl["allow"]:
+                reason = st if st in ("haram", "conditional") else "not_listed"
+                stats[reason] += 1
+                log("skip %s: %s in the halal list%s" % (s, reason, (" (" + note + ")") if note else ""))
+                continue
+            if st is not None:
+                stats["allowed"] += 1
+            qv = float(x["quoteVolume"])
+            if qv >= c.get("min_quote_volume_24h", 0): rows.append((qv, s, float(x["priceChangePercent"])))
         rows.sort(reverse=True)
-        return rows
+        return rows, stats
     for x in getf("/api/v3/ticker/24hr"):
         s = x["symbol"]
         if not s.endswith(c["quote"]) or s in c["exclude_symbols"]: continue
@@ -623,7 +724,7 @@ def _watch(getf, c):
         qv = float(x["quoteVolume"])
         if qv >= c["min_quote_volume_24h"]: rows.append((qv, s, float(x["priceChangePercent"])))
     rows.sort(reverse=True)
-    return rows[:c["top_n"]]
+    return halal_filter(rows[:c["top_n"]], c, log)
 
 def state_selftest(path=None):
     """Dry-run helper: records a harmless marker in state.json so the workflow's commit step can be verified. No network, no sends."""
