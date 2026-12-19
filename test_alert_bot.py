@@ -25,7 +25,8 @@ def make_klines(n=120, signal=True):
     return k
 
 CFG = dict(b.CFG, watchlist_file=None, required_conditions=["rsi_recovery", "volume_spike"], min_conditions_met=2, rsi_cross_level=40,
-           rsi_lookback=8, cooldown_candles=3, top_n=1, max_alerts_per_run=5, btc_filter=None, trend_filter=None)
+           rsi_lookback=8, cooldown_candles=3, top_n=1, max_alerts_per_run=5, btc_filter=None, trend_filter=None,
+           halal_filter={"enabled": False})
 
 def fake_get(klines):
     def g(path, params=None):
@@ -70,16 +71,17 @@ class T(unittest.TestCase):
         open(fn, "w").write("AAA\nBBB\n")
         orig = b.HERE; b.HERE = d
         try:
-            cfg = dict(b.CFG, watchlist_file="wl.txt", min_quote_volume_24h=0, top_n=1)
+            cfg = dict(b.CFG, watchlist_file="wl.txt", min_quote_volume_24h=0, top_n=1,
+                       halal_filter={"enabled": False})
             rows = [{"symbol": "AAAUSDT", "quoteVolume": "10", "priceChangePercent": "1"},
                     {"symbol": "BBBUSDT", "quoteVolume": "20", "priceChangePercent": "1"},
                     {"symbol": "CCCUSDT", "quoteVolume": "999999999", "priceChangePercent": "1"},
                     {"symbol": "AAABTC", "quoteVolume": "5", "priceChangePercent": "1"}]
             info = {"symbols": [{"symbol": "AAAUSDT", "status": "TRADING", "isSpotTradingAllowed": True},
                                 {"symbol": "BBBUSDT", "status": "TRADING", "isSpotTradingAllowed": True}]}
-            got = b._watch(lambda p, q=None: info if "exchangeInfo" in p else rows, cfg)
+            got, _ = b._watch(lambda p, q=None: info if "exchangeInfo" in p else rows, cfg)
             info["symbols"][1]["status"] = "BREAK"   # a paused pair must drop out
-            got2 = b._watch(lambda p, q=None: info if "exchangeInfo" in p else rows, cfg)
+            got2, _ = b._watch(lambda p, q=None: info if "exchangeInfo" in p else rows, cfg)
         finally:
             b.HERE = orig
         self.assertEqual([r[1] for r in got], ["BBBUSDT", "AAAUSDT"])
@@ -333,6 +335,31 @@ class LivePrice(unittest.TestCase):
             return g0(path, params)
         r = self.run_(g, sent)
         self.assertEqual(sent, []); self.assertEqual(r["failures"], 1); self.assertEqual(b.load_state(self.sp)["sent"], {})
+
+    def test_halal_filter_keeps_only_halal(self):
+        d = tempfile.mkdtemp()
+        json.dump({"symbols": {"AAA": "halal", "BBB": "haram", "CCC": "conditional", "SKALE": "halal"},
+                   "aliases": {"SKL": "SKALE"},
+                   "overrides": {"DDD": {"status": "not_listed", "note": "different project"}},
+                   "allow": ["halal"]}, open(os.path.join(d, "hl.json"), "w"))
+        hl = b.load_halal({"halal_filter": {"enabled": True, "file": os.path.join(d, "hl.json"), "allow": ["halal"]}})
+        self.assertEqual(b.halal_status("AAA", hl), "halal")
+        self.assertEqual(b.halal_status("BBB", hl), "haram")
+        self.assertEqual(b.halal_status("CCC", hl), "conditional")
+        self.assertEqual(b.halal_status("ZZZ", hl), "not_listed")
+        self.assertEqual(b.halal_status("SKL", hl), "halal")
+        self.assertEqual(b.halal_status("DDD", hl), "not_listed")
+        rows = [(10, "AAAUSDT", 1.0), (9, "BBBUSDT", 1.0), (8, "CCCUSDT", 1.0),
+                (7, "ZZZUSDT", 1.0), (6, "SKLUSDT", 1.0)]
+        kept, stats = b.halal_filter(rows, {"quote": "USDT",
+                                            "halal_filter": {"enabled": True, "file": os.path.join(d, "hl.json")}},
+                                     lambda *a: None)
+        self.assertEqual([r[1] for r in kept], ["AAAUSDT", "SKLUSDT"])
+        self.assertEqual(stats, {"allowed": 2, "haram": 1, "conditional": 1, "not_listed": 1})
+
+    def test_halal_filter_missing_file_fails_closed(self):
+        with self.assertRaises(Exception):
+            b.load_halal({"halal_filter": {"enabled": True, "file": "/nonexistent/hl.json"}})
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
