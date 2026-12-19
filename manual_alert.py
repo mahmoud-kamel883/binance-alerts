@@ -11,6 +11,19 @@ import os, sys, time
 import alert_bot as b
 
 
+def send_to(chat_id, text):
+    """Send the same text to another chat (public channel) without touching state."""
+    old = os.environ.get("TELEGRAM_CHAT_ID")
+    os.environ["TELEGRAM_CHAT_ID"] = str(chat_id)
+    try:
+        return b.send(text)
+    finally:
+        if old is None:
+            os.environ.pop("TELEGRAM_CHAT_ID", None)
+        else:
+            os.environ["TELEGRAM_CHAT_ID"] = old
+
+
 def main():
     sym = (os.environ.get("MANUAL_SYMBOL") or "").strip().upper()
     if not sym:
@@ -39,6 +52,15 @@ def main():
 
     body = b.send(msg)                      # the bot's own send()
     mid = ((body or {}).get("result") or {}).get("message_id")
+    extra_chat = (os.environ.get("EXTRA_CHAT_ID") or "").strip()
+    extra_mid = None
+    if extra_chat:
+        try:
+            ebody = send_to(extra_chat, msg)   # same text, same numbers, no state change
+            extra_mid = ((ebody or {}).get("result") or {}).get("message_id")
+            print("extra chat %s message_id=%s" % (extra_chat, extra_mid))
+        except Exception as e:
+            print("extra chat send failed: %s" % e)
     posted = int(time.time() * 1000)
 
     state_path = os.environ.get("STATE_FILE", os.path.join(b.HERE, "state.json"))
@@ -57,7 +79,7 @@ def main():
                         "levels": {}, "sl": None, "best": 0.0, "closed": False}
     b.save_history(h, hp, posted)
 
-    print("manual alert posted: %s entry=%s message_id=%s event=%s" % (sym, live, mid, eid))
+    print("manual alert posted: %s entry=%s message_id=%s event=%s extra_message_id=%s" % (sym, live, mid, eid, extra_mid))
     return 0
 
 
