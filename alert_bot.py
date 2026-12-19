@@ -276,6 +276,30 @@ def fmt(sym, price, res, rsi_v, chg, close_ms, c=None, score=None, regime=None):
               "🌐 BTC Regime: %s" % (regime or "N/A")]
     return "\n".join(lines)
 
+
+# Follow-ups (target hits / stop) for these symbols are posted to the public channel too.
+MIRROR_CHATS = {"XVGUSDT": "-1001499166030"}
+
+
+def send_mirror(t, text):
+    """Best effort: post the same follow-up text to the mirror chat for this symbol."""
+    try:
+        chat = MIRROR_CHATS.get(str((t or {}).get("sym", "")).upper())
+        if not chat:
+            return
+        old = os.environ.get("TELEGRAM_CHAT_ID")
+        os.environ["TELEGRAM_CHAT_ID"] = chat
+        try:
+            send(text)
+        finally:
+            if old is None:
+                os.environ.pop("TELEGRAM_CHAT_ID", None)
+            else:
+                os.environ["TELEGRAM_CHAT_ID"] = old
+    except Exception as e:
+        print("mirror send failed: %s" % e)
+
+
 def send(text, reply_to=None):
     tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     q = {"chat_id": chat, "text": text}
@@ -381,6 +405,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                 if not dry and not silent:
                     try:
                         sendf(SL_TEXT, t["msg"]) if t.get("msg") else sendf(SL_TEXT)
+                        send_mirror(t, SL_TEXT)
                         sent_stop = True
                     except RateLimited: raise
                     except Exception as e:
@@ -411,6 +436,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
             if dry: continue
             try:
                 sendf(msg, t["msg"]) if t.get("msg") else sendf(msg)
+                send_mirror(t, msg)
             except RateLimited: raise
             except Exception as e:
                 if _transient(st, "follow:%s:%d" % (eid, i), log, f"follow-up send failed for {eid}: {type(e).__name__}", now_ms):
