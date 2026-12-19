@@ -276,6 +276,17 @@
    "sym": "BREVUSDT",
    "t0": 1796259600000
   },
+  "BREVUSDT|1h|1797678000000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1531,
+   "p": 0.0559,
+   "posted": 1797685160165,
+   "sl": null,
+   "sym": "BREVUSDT",
+   "t0": 1797678000000
+  },
   "BTCUSDT|1h|1795957200000": {
    "approx": true,
    "best": 3.05,
