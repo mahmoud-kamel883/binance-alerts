@@ -176,6 +176,31 @@ class T(unittest.TestCase):
         eid = list(st["tracked"].keys())[0]
         self.assertEqual(st["tracked"][eid]["chats"], {"-100priv": 5})
 
+    def test_send_update_never_posts_standalone(self):
+        calls = []
+        ok = b.send_update("upd", {"sym": "AAAUSDT"}, "e1",
+                           lambda *a, **k: calls.append(a), log=self.log.append)
+        self.assertEqual(calls, [])
+        self.assertEqual(ok, [])
+        self.assertTrue(any("standalone" in l for l in self.log))
+
+    def test_chats_for_ignores_a_missing_channel_env(self):
+        import os
+        os.environ.pop("TELEGRAM_CHAT_ID", None)
+        self.assertEqual(b.chats_for({"msg": 5}, "e1"), {})
+
+    def test_chats_for_looks_up_the_public_post_for_a_mirrored_coin(self):
+        import os
+        os.environ.pop("TELEGRAM_CHAT_ID", None)
+        old = b._public_post_id
+        b._public_post_id = lambda sym: 8378
+        try:
+            got = b.chats_for({"sym": "XVGUSDT", "msg": 1500}, "e1", lookup=True)
+        finally:
+            b._public_post_id = old
+        self.assertEqual(got.get(b.PUBLIC_CHAT), 8378)
+        self.assertEqual(got.get("None"), None)
+
     def test_react_extra_one_per_bot_best_effort(self):
         import os as _os
         old = {k: _os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN_2", "TELEGRAM_BOT_TOKEN_3", "TELEGRAM_BOT_TOKEN_4")}
