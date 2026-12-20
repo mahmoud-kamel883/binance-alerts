@@ -577,8 +577,13 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     st.setdefault("blocked_until", {})
     for svc, until in st["blocked_until"].items():
         if now_ms < until:
-            msg = f"{svc} blocked until {until} (saved from an earlier rate limit); not calling APIs"
-            log("STOP: " + msg); return {"sent": 0, "failures": 0, "stopped": msg}
+            # A saved block is a deliberate skip, not a failure: log it with the end time and
+            # exit 0 so a rate-limited window does not show up as a red run (20 Dec 2026).
+            until_eet = datetime.datetime.fromtimestamp(
+                until / 1000, datetime.timezone(datetime.timedelta(hours=2))).strftime("%d %b %H:%M:%S EET")
+            msg = f"{svc} blocked until {until} ({until_eet}) (saved from an earlier rate limit); not calling APIs"
+            log("SKIP: " + msg + " - no scan this run, exiting 0")
+            return {"sent": 0, "failures": 0, "stopped": msg, "skipped": True}
     ivl = INTERVAL_MS[c["interval"]]
     sent = failures = 0; stopped = None
     paused = panel_paused(log)
@@ -726,6 +731,11 @@ def _watch(getf, c, log=print):
     rows.sort(reverse=True)
     return halal_filter(rows[:c["top_n"]], c, log)
 
+def exit_code(r):
+    """1 only for a real problem: send failures, or a scan cut short this run.
+    A run that skipped because of a saved rate-limit block is expected behaviour, so 0."""
+    return 1 if (r.get("failures") or (r.get("stopped") and not r.get("skipped"))) else 0
+
 def state_selftest(path=None):
     """Dry-run helper: records a harmless marker in state.json so the workflow's commit step can be verified. No network, no sends."""
     path = path or os.environ.get("STATE_FILE", os.path.join(HERE, "state.json"))
@@ -740,4 +750,4 @@ if __name__ == "__main__":
     if os.environ.get("STATE_SELFTEST") == "1":
         state_selftest()
     r = run(dry=os.environ.get("DRY_RUN", "1") != "0")
-    sys.exit(1 if (r["failures"] or r["stopped"]) else 0)
+    sys.exit(exit_code(r))
