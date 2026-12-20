@@ -50,14 +50,17 @@ def main():
     msg = b.fmt(sym, live, res, d["rsi"][i], chg, k[i][6], c,
                 score=b.score_of(d, i, c), regime=b.btc_regime(b.get, now, c))
 
+    main_chat = str(os.environ.get("TELEGRAM_CHAT_ID") or "")
     body = b.send(msg)                      # the bot's own send()
     mid = ((body or {}).get("result") or {}).get("message_id")
+    chats = {main_chat: mid}                # channel id -> that channel's own message id
     extra_chat = (os.environ.get("EXTRA_CHAT_ID") or "").strip()
     extra_mid = None
     if extra_chat:
         try:
             ebody = send_to(extra_chat, msg)   # same text, same numbers, no state change
             extra_mid = ((ebody or {}).get("result") or {}).get("message_id")
+            if extra_mid: chats[str(extra_chat)] = extra_mid
             print("extra chat %s message_id=%s" % (extra_chat, extra_mid))
         except Exception as e:
             print("extra chat send failed: %s" % e)
@@ -70,12 +73,12 @@ def main():
     day = b.cairo_day(posted)
     st.setdefault("daily", {})[day] = st.get("daily", {}).get(day, 0) + 1
     st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1,
-                                         "posted": posted, "msg": mid}
+                                         "posted": posted, "msg": mid, "chats": chats}
     b.save_state(state_path, st, posted)
 
     hp = b.history_path_for(state_path)
     h = b.load_history(hp)
-    h["alerts"][eid] = {"sym": sym, "p": live, "posted": posted, "t0": k[i][0], "msg": mid,
+    h["alerts"][eid] = {"sym": sym, "p": live, "posted": posted, "t0": k[i][0], "msg": mid, "chats": chats,
                         "levels": {}, "sl": None, "best": 0.0, "closed": False}
     b.save_history(h, hp, posted)
 
