@@ -116,22 +116,65 @@ class T(unittest.TestCase):
         calls = []
         def g(path, params=None):
             calls.append(path); raise b.RateLimited("binance", 30)
-        r = b.run(now_ms=NOW, dry=False, state_path=self.sp, c=CFG, getf=g, sendf=lambda m: None, log=self.log.append)
+        r = b.run(now_ms=NOW, dry=False, state_path=self.sp, c=CFG, getf=g, sendf=lambda *a, **k: None, log=self.log.append)
         self.assertEqual(len(calls), 1); self.assertIn("rate limited", r["stopped"])
 
     def test_rate_limit_block_persists_across_runs(self):
         def g(path, params=None): raise b.RateLimited("binance", 120)
-        b.run(now_ms=NOW, dry=True, state_path=self.sp, c=CFG, getf=g, sendf=lambda m: None, log=self.log.append)
+        b.run(now_ms=NOW, dry=True, state_path=self.sp, c=CFG, getf=g, sendf=lambda *a, **k: None, log=self.log.append)
         self.assertEqual(b.load_state(self.sp)["blocked_until"]["binance"], NOW + 120000)
         calls = []
         def g2(path, params=None): calls.append(path); return []
-        r = b.run(now_ms=NOW + 60000, dry=True, state_path=self.sp, c=CFG, getf=g2, sendf=lambda m: None, log=self.log.append)
+        r = b.run(now_ms=NOW + 60000, dry=True, state_path=self.sp, c=CFG, getf=g2, sendf=lambda *a, **k: None, log=self.log.append)
         self.assertEqual(calls, []); self.assertIn("blocked until", r["stopped"])
         # a saved block is a deliberate skip: marked skipped, logged with the end time, exit 0
         self.assertTrue(r.get("skipped")); self.assertEqual(b.exit_code(r), 0)
         self.assertTrue(any(l.startswith("SKIP: ") and "EET" in l for l in self.log))
-        r = b.run(now_ms=NOW + 130000, dry=True, state_path=self.sp, c=CFG, getf=g2, sendf=lambda m: None, log=self.log.append)
+        r = b.run(now_ms=NOW + 130000, dry=True, state_path=self.sp, c=CFG, getf=g2, sendf=lambda *a, **k: None, log=self.log.append)
         self.assertIsNone(r["stopped"]); self.assertTrue(calls)
+
+    def test_send_update_replies_in_every_channel_that_has_the_post(self):
+        calls = []
+        def sendf(text, reply_to=None, chat=None):
+            calls.append((text, reply_to, chat))
+        t = {"sym": "AAAUSDT", "chats": {"-100priv": 11, "-1001499166030": 22}}
+        ok = b.send_update("upd", t, "e1", sendf, log=self.log.append)
+        self.assertEqual(calls, [("upd", 11, "-100priv"), ("upd", 22, "-1001499166030")])
+        self.assertEqual(sorted(ok), ["-1001499166030", "-100priv"])
+
+    def test_send_update_falls_back_to_legacy_msg_and_manual_public_id(self):
+        import os
+        os.environ["TELEGRAM_CHAT_ID"] = "-100priv"
+        old = b._manual_public_ids
+        b._manual_public_ids = lambda: {"e1": 8378}
+        calls = []
+        try:
+            b.send_update("upd", {"sym": "AAAUSDT", "msg": 1540}, "e1",
+                          lambda text, reply_to=None, chat=None: calls.append((reply_to, chat)),
+                          log=self.log.append)
+        finally:
+            b._manual_public_ids = old
+        self.assertEqual(sorted(calls), [(1540, "-100priv"), (8378, b.PUBLIC_CHAT)])
+
+    def test_send_update_one_failing_channel_does_not_block_the_other(self):
+        seen = []
+        def sendf(text, reply_to=None, chat=None):
+            if chat == "-1001499166030":
+                raise RuntimeError("channel unavailable")
+            seen.append((reply_to, chat))
+        t = {"chats": {"-100priv": 11, "-1001499166030": 22}}
+        ok = b.send_update("upd", t, "e1", sendf, log=self.log.append)
+        self.assertEqual(seen, [(11, "-100priv")])
+        self.assertEqual(ok, ["-100priv"])
+        self.assertTrue(any("failed" in l for l in self.log))
+
+    def test_new_alert_stores_the_post_id_per_channel(self):
+        import os
+        os.environ["TELEGRAM_CHAT_ID"] = "-100priv"
+        r = self.go(make_klines(), lambda *a, **k: {"result": {"message_id": 5}})
+        st = json.load(open(self.sp))
+        eid = list(st["tracked"].keys())[0]
+        self.assertEqual(st["tracked"][eid]["chats"], {"-100priv": 5})
 
     def test_react_extra_one_per_bot_best_effort(self):
         import os as _os
@@ -230,7 +273,7 @@ class T(unittest.TestCase):
         def g(path, params=None):
             if params and params.get("symbol") == "BTCUSDT": return make_klines(120, signal=False)  # falling, last close below MA
             return fake_get(make_klines())(path, params)
-        r = b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=g, sendf=msgs.append, log=self.log.append)
+        r = b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=g, sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
         self.assertEqual(msgs, []); self.assertTrue(any("btc filter" in l for l in self.log))
 
     def test_btc_filter_allows_when_btc_above_average(self):
@@ -238,12 +281,12 @@ class T(unittest.TestCase):
         def g(path, params=None):
             if params and params.get("symbol") == "BTCUSDT": return make_klines(120, signal=True)  # rising at the end
             return fake_get(make_klines())(path, params)
-        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=g, sendf=msgs.append, log=self.log.append)
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=g, sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
         self.assertEqual(len(msgs), 1, self.log)
 
     def test_btc_filter_fails_closed_without_data(self):
         c = dict(CFG, btc_filter={"symbol": "BTCUSDT", "ma_period": 200}); msgs = []
-        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=msgs.append, log=self.log.append)
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
         self.assertEqual(msgs, [])
 
     def test_breakout_required_in_default_config(self):
@@ -252,12 +295,12 @@ class T(unittest.TestCase):
     def test_daily_cap_blocks_after_limit(self):
         c = dict(CFG, max_alerts_per_day=2); msgs = []
         json.dump({"sent": {}, "blocked_until": {}, "daily": {b.cairo_day(NOW): 2}}, open(self.sp, "w"))
-        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=msgs.append, log=self.log.append)
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
         self.assertEqual(msgs, []); self.assertTrue(any("daily cap" in l for l in self.log))
 
     def test_daily_cap_counts_sent(self):
         c = dict(CFG, max_alerts_per_day=2); msgs = []
-        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=msgs.append, log=self.log.append)
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
         self.assertEqual(len(msgs), 1)
         self.assertEqual(json.load(open(self.sp))["daily"][b.cairo_day(NOW)], 1)
 
@@ -296,7 +339,7 @@ class FollowTest(unittest.TestCase):
             hi = 102.0 if q["symbol"] == "AAAUSDT" else 101.9
             pre = [[t0 - 60000, '100', '999', '99', '100', 0, t0 - 1]]  # before publication: must be ignored
             return pre + [[t0, '100', str(hi), '99', '100', 0, t0 + 59999]]
-        sent = []; sent_fn = lambda m, r=None: sent.append((m, r))
+        sent = []; sent_fn = lambda m, r=None, chat=None: sent.append((m, r))
         path = tempfile.mktemp()
         f = b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(f, 0); self.assertEqual(len(sent), 1)
@@ -317,7 +360,7 @@ class FollowTest(unittest.TestCase):
             if q and q.get("interval") == "12h":
                 return [[t0 - 12 * 3600000, "100", "100", "92", "92.5", "0", t0 + 12 * 3600000 - 1]]  # closes below 93
             return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
-        sent = []; sent_fn = lambda m, r=None: sent.append((m, r))
+        sent = []; sent_fn = lambda m, r=None, chat=None: sent.append((m, r))
         d = tempfile.mkdtemp(); path = os.path.join(d, "state.json"); hp = os.path.join(d, "history.json")
         b.follow_ups(st, t0 + 13 * 3600000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 1)
@@ -341,7 +384,7 @@ class FollowTest(unittest.TestCase):
             if q and q.get("interval") == "12h":
                 return [[t0 - 12 * 3600000, "100", "100", "92", "92.5", "0", t0 + 12 * 3600000 - 1]]  # closes below 93
             return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
-        sent = []; sent_fn = lambda m, r=None: sent.append((m, r))
+        sent = []; sent_fn = lambda m, r=None, chat=None: sent.append((m, r))
         d = tempfile.mkdtemp(); path = os.path.join(d, "state.json"); hp = os.path.join(d, "history.json")
         b.follow_ups(st, t0 + 13 * 3600000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(sent, [(b.SL_TEXT, 8)])        # only e2, which never hit a target, posts
@@ -364,7 +407,7 @@ class FollowTest(unittest.TestCase):
                 return [[t0 - 12 * 3600000, "100", "100", "90", "95", "0", t0 + 12 * 3600000 - 1]]  # wick only
             return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
         sent = []; path = tempfile.mktemp()
-        b.follow_ups(st, t0 + 13 * 3600000, False, path, getf, lambda m, r=None: sent.append(m), c, lambda *a: None)
+        b.follow_ups(st, t0 + 13 * 3600000, False, path, getf, lambda m, r=None, chat=None: sent.append(m), c, lambda *a: None)
         self.assertEqual(sent, []); self.assertNotIn("sl_alert", st["tracked"]["e1"])
 
     def test_follow_window_is_seven_days(self):
@@ -378,7 +421,7 @@ class FollowTest(unittest.TestCase):
         hi = [104.5]
         def getf(p, q=None):
             return [[t0, '100', str(hi[0]), '99', '100', 0, t0 + 59999]]
-        sent = []; sent_fn = lambda m, r=None: sent.append((m, r)); path = tempfile.mktemp()
+        sent = []; sent_fn = lambda m, r=None, chat=None: sent.append((m, r)); path = tempfile.mktemp()
         b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 2); self.assertEqual(sent[0][0], "بفضل الله الهدف الاول ✅"); self.assertIn("الثاني", sent[1][0]); self.assertEqual({r for _, r in sent}, {7}); self.assertIn("e1", st["tracked"])
         b.follow_ups(st, t0 + 4000000, False, path, getf, sent_fn, c, lambda *a: None)
@@ -397,7 +440,7 @@ class LivePrice(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(); self.sp = os.path.join(self.d, "state.json")
     def run_(self, getf, sent):
-        return b.run(now_ms=NOW, dry=False, state_path=self.sp, c=CFG, getf=getf, sendf=lambda m: sent.append(m) or {"result": {"message_id": 5}}, log=lambda *a: None)
+        return b.run(now_ms=NOW, dry=False, state_path=self.sp, c=CFG, getf=getf, sendf=lambda *a, **k: sent.append(a[0]) or {"result": {"message_id": 5}}, log=lambda *a: None)
     def test_levels_and_tracking_use_publication_price(self):
         LIVE[0] = 80.0; sent = []
         r = self.run_(fake_get(make_klines()), sent)
@@ -453,7 +496,7 @@ class PumpGuard(unittest.TestCase):
         kl = self._kl(1.12); msgs = []; log = []
         d = tempfile.mkdtemp()
         b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),
-              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(kl), sendf=msgs.append, log=log.append)
+              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(kl), sendf=lambda *a, **k: msgs.append(a[0]), log=log.append)
         self.assertEqual(msgs, [], log)
         self.assertTrue(any("last hour" in l for l in log), log)
 
@@ -461,14 +504,14 @@ class PumpGuard(unittest.TestCase):
         kl = self._kl(1.12); msgs = []; log = []
         d = tempfile.mkdtemp()
         b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),
-              c=dict(CFG, max_1h_change_pct=None), getf=fake_get(kl), sendf=msgs.append, log=log.append)
+              c=dict(CFG, max_1h_change_pct=None), getf=fake_get(kl), sendf=lambda *a, **k: msgs.append(a[0]), log=log.append)
         self.assertEqual(len(msgs), 1, log)
 
     def test_a_coin_below_the_limit_still_publishes(self):
         msgs = []; log = []
         d = tempfile.mkdtemp()
         b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, 'state.json'),
-              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(make_klines()), sendf=msgs.append, log=log.append)
+              c=dict(CFG, max_1h_change_pct=10), getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=log.append)
         self.assertEqual(len(msgs), 1, log)
 
 
@@ -492,7 +535,7 @@ class TrendFilter(unittest.TestCase):
             return fake_get(base)(path, params)
         b.run(now_ms=NOW, dry=False, state_path=os.path.join(d, "state.json"),
               c=dict(CFG, trend_filter={"enabled": enabled, "interval": "4h", "ma_period": ma}),
-              getf=g, sendf=msgs.append, log=log.append)
+              getf=g, sendf=lambda *a, **k: msgs.append(a[0]), log=log.append)
         return msgs, log
 
     def test_blocks_when_4h_price_is_below_its_ema(self):
