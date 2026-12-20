@@ -127,8 +127,17 @@ class T(unittest.TestCase):
         def g2(path, params=None): calls.append(path); return []
         r = b.run(now_ms=NOW + 60000, dry=True, state_path=self.sp, c=CFG, getf=g2, sendf=lambda m: None, log=self.log.append)
         self.assertEqual(calls, []); self.assertIn("blocked until", r["stopped"])
+        # a saved block is a deliberate skip: marked skipped, logged with the end time, exit 0
+        self.assertTrue(r.get("skipped")); self.assertEqual(b.exit_code(r), 0)
+        self.assertTrue(any(l.startswith("SKIP: ") and "EET" in l for l in self.log))
         r = b.run(now_ms=NOW + 130000, dry=True, state_path=self.sp, c=CFG, getf=g2, sendf=lambda m: None, log=self.log.append)
         self.assertIsNone(r["stopped"]); self.assertTrue(calls)
+
+    def test_exit_code_skip_vs_failure(self):
+        self.assertEqual(b.exit_code({"sent": 0, "failures": 0, "stopped": None}), 0)
+        self.assertEqual(b.exit_code({"sent": 0, "failures": 0, "stopped": "binance blocked until 1", "skipped": True}), 0)
+        self.assertEqual(b.exit_code({"sent": 0, "failures": 1, "stopped": None}), 1)
+        self.assertEqual(b.exit_code({"sent": 0, "failures": 0, "stopped": "binance rate limited/banned, retry_after=567"}), 1)
 
     def test_get_maps_429_and_418_no_retries(self):
         n = {"c": 0}
