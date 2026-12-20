@@ -391,7 +391,51 @@ def send(text, reply_to=None):
         if e.code == 429: raise RateLimited("telegram", _retry_after(e))
         raise
     if not body.get("ok"): raise RuntimeError("telegram not ok")
+    # Every post carries one reaction from each extra bot (Mahmoud, Dec 20 2026).
+    # Best effort: a missing token, a bot that is not an admin, or an emoji the channel
+    # does not allow is logged and skipped, never blocking the post itself.
+    try:
+        react_extra(chat, (body.get("result") or {}).get("message_id"))
+    except Exception as e:
+        print("reaction fan-out skipped: %s" % type(e).__name__)
     return body
+
+# Extra bots that react to every message this bot posts. Each one needs its token in the
+# named env var and must be an admin of the chat; the emoji must be allowed in the channel.
+REACTION_BOTS = [
+    ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),   # thumbs up
+    ("TELEGRAM_BOT_TOKEN_3", "\u2764"),       # red heart
+    ("TELEGRAM_BOT_TOKEN_4", "\U0001F44F"),   # clapping hands
+]
+
+
+def _react_post(token, chat_id, message_id, emoji, timeout=10):
+    body = json.dumps({"chat_id": chat_id, "message_id": message_id,
+                       "reaction": [{"type": "emoji", "emoji": emoji}]}).encode()
+    req = urllib.request.Request("https://api.telegram.org/bot%s/setMessageReaction" % token,
+                                 data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r).get("ok") is True
+
+
+def react_extra(chat_id, message_id, log=print, post=None, bots=None):
+    """One reaction per extra bot on a message that was just posted. Never raises."""
+    post = post or _react_post
+    done = []
+    if not chat_id or not message_id:
+        return done
+    for env_name, emoji in (bots if bots is not None else REACTION_BOTS):
+        token = os.environ.get(env_name)
+        if not token:
+            continue
+        try:
+            ok = post(token, chat_id, message_id, emoji)
+            log("reaction %s via %s: %s" % (emoji, env_name, "ok" if ok else "refused"))
+            if ok:
+                done.append(env_name)
+        except Exception as e:
+            log("reaction %s via %s failed: %s" % (emoji, env_name, type(e).__name__))
+    return done
 
 FOLLOW_WINDOW_MS = 7 * 86400000   # follow each alert for 7 days (Mahmoud's choice, Dec 6 2026), not 48h
 LEVEL_NAMES = ["الاول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
