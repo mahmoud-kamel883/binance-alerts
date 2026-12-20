@@ -1,5 +1,7 @@
 {
- "blocked_until": {},
+ "blocked_until": {
+  "binance": 1797749683363
+ },
  "daily": {
   "2026-12-17": 5,
   "2026-12-18": 3,
