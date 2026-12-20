@@ -363,6 +363,8 @@ def send_mirror(t, text):
         chat = MIRROR_CHATS.get(str((t or {}).get("sym", "")).upper())
         if not chat:
             return
+        if str(chat) in chats_for(t):
+            return          # that channel already got this update as a reply to the coin's own post
         old = os.environ.get("TELEGRAM_CHAT_ID")
         os.environ["TELEGRAM_CHAT_ID"] = chat
         try:
@@ -376,8 +378,9 @@ def send_mirror(t, text):
         print("mirror send failed: %s" % e)
 
 
-def send(text, reply_to=None):
-    tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+def send(text, reply_to=None, chat=None):
+    tok = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = chat or os.environ.get("TELEGRAM_CHAT_ID")
     q = {"chat_id": chat, "text": text}
     if reply_to:  # native Telegram reply to the original alert
         q["reply_to_message_id"] = reply_to; q["allow_sending_without_reply"] = "true"
@@ -410,7 +413,8 @@ REACTION_BOTS = [
 
 # Reactions go to the public channel only (Mahmoud, Dec 20 2026: "انا عايز تفاعل في العامه بس").
 # The private signals channel gets none, from no bot, including the posting bot itself.
-REACTION_CHATS = {"-1001499166030"}
+PUBLIC_CHAT = "-1001499166030"
+REACTION_CHATS = {PUBLIC_CHAT}
 
 
 def _react_post(token, chat_id, message_id, emoji, timeout=10):
@@ -476,6 +480,59 @@ def sl_close_hit(getf, sym, post_ms, now_ms, stop):
         if float(x[4]) < stop: return x[0]
     return None
 
+def _manual_public_ids():
+    """event id -> public channel message id, read from the manual publish log (older manual posts)."""
+    out = {}
+    try:
+        with open(os.path.join(HERE, "manual_fallbacks.jsonl")) as f:
+            for line in f:
+                line = line.strip()
+                if not line: continue
+                try: rec = json.loads(line)
+                except Exception: continue
+                ev, pub = rec.get("event"), rec.get("msg_public")
+                if ev and pub: out[str(ev)] = pub
+    except Exception:
+        pass
+    return out
+
+
+def chats_for(t, eid=None):
+    """channel id -> message id of this coin's own post. Public and private ids differ for the same coin."""
+    chats = dict((str(k), v) for k, v in ((t or {}).get("chats") or {}).items() if v)
+    if not chats and (t or {}).get("msg"):
+        chats[str(os.environ.get("TELEGRAM_CHAT_ID"))] = t["msg"]
+    if eid:
+        pub = _manual_public_ids().get(str(eid))
+        if pub: chats.setdefault(PUBLIC_CHAT, pub)
+    return chats
+
+
+def send_update(text, t, eid, sendf, log=print):
+    """Post one follow-up as a reply to the coin's own post, in every channel that has one.
+    Mahmoud's rule (Dec 20 2026): an update must thread under the coin's post in that same channel,
+    never go out standalone. A channel with no stored id is skipped; one failing channel does not
+    stop the others, and only a total failure is raised so the caller can retry."""
+    chats = chats_for(t, eid)
+    if not chats:
+        log("no stored post id for %s; sending standalone" % eid)
+        sendf(text)
+        return []
+    ok = []; last = None
+    for chat, mid in chats.items():
+        try:
+            sendf(text, mid, chat)
+            ok.append(chat)
+        except RateLimited:
+            raise
+        except Exception as e:
+            last = e
+            log("update to %s failed: %s" % (chat, type(e).__name__))
+    if chats and not ok and last is not None:
+        raise last
+    return ok
+
+
 def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=None):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
     a reference level (+pct of the alert price), post once per level (all levels in reference_levels_pct).
@@ -530,7 +587,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                 sent_stop = dry or silent
                 if not dry and not silent:
                     try:
-                        sendf(SL_TEXT, t["msg"]) if t.get("msg") else sendf(SL_TEXT)
+                        send_update(SL_TEXT, t, eid, sendf, log)
                         send_mirror(t, SL_TEXT)
                         sent_stop = True
                     except RateLimited: raise
@@ -561,7 +618,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
             log(("[DRY-RUN follow-up] " if dry else "[SEND follow-up] ") + msg + "\n---")
             if dry: continue
             try:
-                sendf(msg, t["msg"]) if t.get("msg") else sendf(msg)
+                send_update(msg, t, eid, sendf, log)
                 send_mirror(t, msg)
             except RateLimited: raise
             except Exception as e:
@@ -704,10 +761,12 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 st["sent"][eid] = now_ms
                 st.setdefault("daily", {})[today] = st.get("daily", {}).get(today, 0) + 1
                 mid = ((body or {}).get("result") or {}).get("message_id")
-                st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1, "posted": int(time.time() * 1000), "msg": mid}
+                alert_chat = str(os.environ.get("TELEGRAM_CHAT_ID"))
+                st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1, "posted": int(time.time() * 1000),
+                                                     "msg": mid, "chats": {alert_chat: mid}}
                 h = load_history(history_path_for(state_path))
                 h["alerts"][eid] = {"sym": sym, "p": live, "posted": st["tracked"][eid]["posted"], "t0": k[i][6],
-                                    "msg": mid, "levels": {}, "sl": None, "best": 0.0, "closed": False}
+                                    "msg": mid, "chats": {alert_chat: mid}, "levels": {}, "sl": None, "best": 0.0, "closed": False}
                 save_history(h, history_path_for(state_path), now_ms)
                 save_state(state_path, st, now_ms)
             sent += 1
