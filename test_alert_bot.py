@@ -146,23 +146,39 @@ class T(unittest.TestCase):
                 raise RuntimeError("bot is not an admin")
             return True
         try:
-            done = b.react_extra("-100123", 42, log=self.log.append, post=post)
+            done = b.react_extra("-1001499166030", 42, log=self.log.append, post=post)
         finally:
             for k, v in old.items():
                 if v is None: _os.environ.pop(k, None)
                 else: _os.environ[k] = v
         self.assertEqual([c[0] for c in calls], ["t2", "t3"])       # t4 has no token
-        self.assertEqual([c[1] for c in calls], ["-100123", "-100123"])
+        self.assertEqual([c[1] for c in calls], ["-1001499166030", "-1001499166030"])
         self.assertEqual([c[2] for c in calls], [42, 42])
         self.assertNotEqual(calls[0][3], calls[1][3])               # distinct emoji per bot
         self.assertEqual(done, ["TELEGRAM_BOT_TOKEN_2"])            # only the successful one
         self.assertTrue(any("failed" in l and "TELEGRAM_BOT_TOKEN_3" in l for l in self.log))
 
+    def test_react_extra_skips_the_private_channel(self):
+        import os as _os
+        old = {k: _os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN_2", "TELEGRAM_BOT_TOKEN_3")}
+        _os.environ["TELEGRAM_BOT_TOKEN_2"] = "t2"
+        _os.environ["TELEGRAM_BOT_TOKEN_3"] = "t3"
+        calls = []
+        try:
+            done = b.react_extra("-1001666696916", 1540, log=self.log.append,
+                                 post=lambda *a: calls.append(a) or True)
+        finally:
+            for k, v in old.items():
+                if v is None: _os.environ.pop(k, None)
+                else: _os.environ[k] = v
+        self.assertEqual(calls, [])          # the private signals channel gets no bot reactions
+        self.assertEqual(done, [])
+
     def test_react_extra_never_blocks_a_post(self):
         import urllib.request as _ur
         old = {k: os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_BOT_TOKEN_2")}
         os.environ["TELEGRAM_BOT_TOKEN"] = "tok"
-        os.environ["TELEGRAM_CHAT_ID"] = "-100123"
+        os.environ["TELEGRAM_CHAT_ID"] = "-1001499166030"
         os.environ["TELEGRAM_BOT_TOKEN_2"] = "t2"
         class Resp(io.BytesIO):
             def __enter__(self): return self
