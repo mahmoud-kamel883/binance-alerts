@@ -133,6 +133,56 @@ class T(unittest.TestCase):
         r = b.run(now_ms=NOW + 130000, dry=True, state_path=self.sp, c=CFG, getf=g2, sendf=lambda m: None, log=self.log.append)
         self.assertIsNone(r["stopped"]); self.assertTrue(calls)
 
+    def test_react_extra_one_per_bot_best_effort(self):
+        import os as _os
+        old = {k: _os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN_2", "TELEGRAM_BOT_TOKEN_3", "TELEGRAM_BOT_TOKEN_4")}
+        _os.environ["TELEGRAM_BOT_TOKEN_2"] = "t2"
+        _os.environ["TELEGRAM_BOT_TOKEN_3"] = "t3"
+        _os.environ.pop("TELEGRAM_BOT_TOKEN_4", None)   # missing token -> skipped
+        calls = []
+        def post(tok, chat, mid, emoji):
+            calls.append((tok, chat, mid, emoji))
+            if tok == "t3":
+                raise RuntimeError("bot is not an admin")
+            return True
+        try:
+            done = b.react_extra("-100123", 42, log=self.log.append, post=post)
+        finally:
+            for k, v in old.items():
+                if v is None: _os.environ.pop(k, None)
+                else: _os.environ[k] = v
+        self.assertEqual([c[0] for c in calls], ["t2", "t3"])       # t4 has no token
+        self.assertEqual([c[1] for c in calls], ["-100123", "-100123"])
+        self.assertEqual([c[2] for c in calls], [42, 42])
+        self.assertNotEqual(calls[0][3], calls[1][3])               # distinct emoji per bot
+        self.assertEqual(done, ["TELEGRAM_BOT_TOKEN_2"])            # only the successful one
+        self.assertTrue(any("failed" in l and "TELEGRAM_BOT_TOKEN_3" in l for l in self.log))
+
+    def test_react_extra_never_blocks_a_post(self):
+        import urllib.request as _ur
+        old = {k: os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_BOT_TOKEN_2")}
+        os.environ["TELEGRAM_BOT_TOKEN"] = "tok"
+        os.environ["TELEGRAM_CHAT_ID"] = "-100123"
+        os.environ["TELEGRAM_BOT_TOKEN_2"] = "t2"
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        real_open = _ur.urlopen
+        def fake_open(req, data=None, timeout=0):
+            return Resp(json.dumps({"ok": True, "result": {"message_id": 77}}).encode())
+        def boom(*a, **k):
+            raise RuntimeError("reaction endpoint down")
+        _ur.urlopen = fake_open
+        b._react_post = boom
+        try:
+            body = b.send("hello")
+        finally:
+            _ur.urlopen = real_open
+            for k, v in old.items():
+                if v is None: os.environ.pop(k, None)
+                else: os.environ[k] = v
+        self.assertEqual(body["result"]["message_id"], 77)   # the post still went out
+
     def test_exit_code_skip_vs_failure(self):
         self.assertEqual(b.exit_code({"sent": 0, "failures": 0, "stopped": None}), 0)
         self.assertEqual(b.exit_code({"sent": 0, "failures": 0, "stopped": "binance blocked until 1", "skipped": True}), 0)
