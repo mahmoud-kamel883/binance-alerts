@@ -34,14 +34,14 @@ class HistoryTest(unittest.TestCase):
         def getf(p, q=None):
             return [[t0, "100", str(hi[0]), str(lo[0]), "100", 0, t0 + 59999]]
         b.follow_ups(st, t0 + 4000000, False, os.path.join(self.d, "state.json"), getf,
-                     lambda m, r=None: None, c, lambda *a: None, self.hp)
+                     lambda m, r=None, chat=None: None, c, lambda *a: None, self.hp)
         rec = b.load_history(self.hp)["alerts"]["e1"]
         self.assertEqual(sorted(rec["levels"]), ["2", "4"])   # 104.5 reaches +2% and +4%
         self.assertIsNone(rec["sl"])
         self.assertFalse(rec["closed"])
         hi[0] = 126.0
         b.follow_ups(st, t0 + 4000000, False, os.path.join(self.d, "state.json"), getf,
-                     lambda m, r=None: None, c, lambda *a: None, self.hp)
+                     lambda m, r=None, chat=None: None, c, lambda *a: None, self.hp)
         rec = b.load_history(self.hp)["alerts"]["e1"]
         self.assertEqual(sorted(rec["levels"]), ["10", "2", "25", "4"])
         self.assertTrue(rec["closed"]); self.assertEqual(rec["reason"], "all_levels")
@@ -54,7 +54,7 @@ class HistoryTest(unittest.TestCase):
         def getf(p, q=None):
             return [[t0, "100.5", "100.5", "92.0", "100.5", 0, t0 + 59999]]
         b.follow_ups(st, t0 + 4000000, False, os.path.join(self.d, "state.json"), getf,
-                     lambda m, r=None: None, c, lambda *a: None, self.hp)
+                     lambda m, r=None, chat=None: None, c, lambda *a: None, self.hp)
         rec = b.load_history(self.hp)["alerts"]["e2"]
         self.assertEqual(rec["sl"], t0)          # -7% low hit on the first closed minute
         self.assertEqual(rec["levels"], {})      # +2% never reached
