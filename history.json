@@ -866,6 +866,17 @@
    "sym": "MAGICUSDT",
    "t0": 1797487199999
   },
+  "MAGICUSDT|1h|1797746400000": {
+   "best": 0.0,
+   "closed": false,
+   "levels": {},
+   "msg": 1540,
+   "p": 0.0821,
+   "posted": 1797752891769,
+   "sl": null,
+   "sym": "MAGICUSDT",
+   "t0": 1797746400000
+  },
   "MANTAUSDT|1h|1796000400000": {
    "approx": true,
    "best": 4.88,
