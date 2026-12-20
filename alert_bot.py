@@ -4,7 +4,7 @@ Neutral "conditions met" messages. Not advice, no prediction, no trading.
 Env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (e.g. @channelname), DRY_RUN (default 1; 0 = publish),
      STATE_FILE (default state.json). Exit code 1 if a send failed or a rate limit stopped the scan.
 """
-import json, os, sys, time, datetime, urllib.request, urllib.parse, urllib.error
+import json, os, re, sys, time, datetime, urllib.request, urllib.parse, urllib.error
 
 BASE = os.environ.get("BINANCE_BASE", "https://data-api.binance.vision")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -357,18 +357,24 @@ def fmt(sym, price, res, rsi_v, chg, close_ms, c=None, score=None, regime=None):
 MIRROR_CHATS = {"XVGUSDT": "-1001499166030"}
 
 
-def send_mirror(t, text):
-    """Best effort: post the same follow-up text to the mirror chat for this symbol."""
+def send_mirror(t, text, eid=None):
+    """Best effort: the same follow-up in the mirror chat, as a reply to the coin's own post there.
+    Never posts standalone: when that channel has no post for the coin, nothing is sent."""
     try:
         chat = MIRROR_CHATS.get(str((t or {}).get("sym", "")).upper())
         if not chat:
             return
-        if str(chat) in chats_for(t):
-            return          # that channel already got this update as a reply to the coin's own post
+        chats = chats_for(t, eid)
+        if str(chat) in chats:
+            return          # send_update already replied there
+        mid = _public_post_id((t or {}).get("sym"))
+        if not mid:
+            print("mirror skipped for %s: no post in that channel to reply to" % (t or {}).get("sym"))
+            return
         old = os.environ.get("TELEGRAM_CHAT_ID")
         os.environ["TELEGRAM_CHAT_ID"] = chat
         try:
-            send(text)
+            send(text, mid, chat)
         finally:
             if old is None:
                 os.environ.pop("TELEGRAM_CHAT_ID", None)
@@ -414,6 +420,7 @@ REACTION_BOTS = [
 # Reactions go to the public channel only (Mahmoud, Dec 20 2026: "انا عايز تفاعل في العامه بس").
 # The private signals channel gets none, from no bot, including the posting bot itself.
 PUBLIC_CHAT = "-1001499166030"
+PUBLIC_NAME = "cryptoradar2"
 REACTION_CHATS = {PUBLIC_CHAT}
 
 
@@ -497,14 +504,47 @@ def _manual_public_ids():
     return out
 
 
-def chats_for(t, eid=None):
+def _public_post_id(sym):
+    """Look this coin's own post up in the public channel's web preview (the bot API cannot search a
+    channel). Returns the newest message id that carries the coin, or None. Used only when the stored
+    id is missing, so a follow-up still threads instead of going out standalone."""
+    try:
+        base = str(sym or "").upper()
+        if not base: return None
+        base = base[:-4] if base.endswith("USDT") else base
+        if not base: return None
+        req = urllib.request.Request("https://t.me/s/" + PUBLIC_NAME, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            raw = r.read().decode("utf-8", "replace")
+        pat = re.compile(r"\b" + re.escape(base) + r"\s*/\s*USDT\b|\b" + re.escape(base) + r"USDT\b")
+        found = None
+        for blk in raw.split('data-post="')[1:]:
+            pid = blk.split('"')[0]
+            if not pid.rsplit("/", 1)[-1].isdigit(): continue
+            if not pat.search(blk): continue
+            if "tgme_widget_message_reply" in blk: continue   # a follow-up, not the coin's own post
+            found = int(pid.rsplit("/", 1)[-1])
+        return found
+    except Exception as e:
+        print("public post lookup failed for %s: %s" % (sym, type(e).__name__))
+        return None
+
+
+def chats_for(t, eid=None, lookup=False):
     """channel id -> message id of this coin's own post. Public and private ids differ for the same coin."""
-    chats = dict((str(k), v) for k, v in ((t or {}).get("chats") or {}).items() if v)
+    chats = dict((str(k), v) for k, v in ((t or {}).get("chats") or {}).items()
+                 if v and str(k) not in ("None", "null", ""))
     if not chats and (t or {}).get("msg"):
-        chats[str(os.environ.get("TELEGRAM_CHAT_ID"))] = t["msg"]
+        main = os.environ.get("TELEGRAM_CHAT_ID") or (t or {}).get("chat")
+        if main: chats[str(main)] = t["msg"]
     if eid:
         pub = _manual_public_ids().get(str(eid))
         if pub: chats.setdefault(PUBLIC_CHAT, pub)
+    if lookup:
+        want = str(MIRROR_CHATS.get(str((t or {}).get("sym", "")).upper()) or "")
+        if want and want not in chats:
+            mid = _public_post_id((t or {}).get("sym"))
+            if mid: chats[want] = mid
     return chats
 
 
@@ -513,10 +553,9 @@ def send_update(text, t, eid, sendf, log=print):
     Mahmoud's rule (Dec 20 2026): an update must thread under the coin's post in that same channel,
     never go out standalone. A channel with no stored id is skipped; one failing channel does not
     stop the others, and only a total failure is raised so the caller can retry."""
-    chats = chats_for(t, eid)
+    chats = chats_for(t, eid, lookup=True)
     if not chats:
-        log("no stored post id for %s; sending standalone" % eid)
-        sendf(text)
+        log("no post to reply to for %s; nothing sent (a follow-up never goes out standalone)" % eid)
         return []
     ok = []; last = None
     for chat, mid in chats.items():
@@ -588,7 +627,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                 if not dry and not silent:
                     try:
                         send_update(SL_TEXT, t, eid, sendf, log)
-                        send_mirror(t, SL_TEXT)
+                        send_mirror(t, SL_TEXT, eid)
                         sent_stop = True
                     except RateLimited: raise
                     except Exception as e:
@@ -619,7 +658,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
             if dry: continue
             try:
                 send_update(msg, t, eid, sendf, log)
-                send_mirror(t, msg)
+                send_mirror(t, msg, eid)
             except RateLimited: raise
             except Exception as e:
                 if _transient(st, "follow:%s:%d" % (eid, i), log, f"follow-up send failed for {eid}: {type(e).__name__}", now_ms):
