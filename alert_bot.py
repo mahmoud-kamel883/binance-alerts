@@ -408,6 +408,10 @@ REACTION_BOTS = [
     ("TELEGRAM_BOT_TOKEN_4", "\U0001F44F"),   # clapping hands
 ]
 
+# Reactions go to the public channel only (Mahmoud, Dec 20 2026: "انا عايز تفاعل في العامه بس").
+# The private signals channel gets none, from no bot, including the posting bot itself.
+REACTION_CHATS = {"-1001499166030"}
+
 
 def _react_post(token, chat_id, message_id, emoji, timeout=10):
     body = json.dumps({"chat_id": chat_id, "message_id": message_id,
@@ -423,6 +427,8 @@ def react_extra(chat_id, message_id, log=print, post=None, bots=None):
     post = post or _react_post
     done = []
     if not chat_id or not message_id:
+        return done
+    if str(chat_id) not in REACTION_CHATS:
         return done
     for env_name, emoji in (bots if bots is not None else REACTION_BOTS):
         token = os.environ.get(env_name)
