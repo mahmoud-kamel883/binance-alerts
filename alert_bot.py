@@ -475,12 +475,13 @@ def _record(rec, scan, pcts):
     rec["last"] = scan.get("last")
     return rec
 
-SL_TEXT = "🛑 وقف الخسارة — إغلاق شمعة ١٢ ساعة تحت سعر الوقف"
+SL_TEXT = "🛑 وقف الخسارة — إغلاق شمعة يومية تحت سعر الوقف"
 
 def sl_close_hit(getf, sym, post_ms, now_ms, stop):
-    """First 12h candle that CLOSED after the alert was posted with its close below the stop price.
-    A wick through the stop does not count: only a closed 12h candle below it does (Mahmoud's rule, Dec 6 2026)."""
-    k = getf("/api/v3/klines", {"symbol": sym, "interval": "12h", "startTime": post_ms - 12 * 3600000, "limit": 1000})
+    """First 1D candle that CLOSED after the alert was posted with its close below the stop price.
+    A wick through the stop does not count: only a closed daily candle below it does (Mahmoud's rule, Dec 21 2026,
+    replacing the 12h close)."""
+    k = getf("/api/v3/klines", {"symbol": sym, "interval": "1d", "startTime": post_ms - 24 * 3600000, "limit": 1000})
     for x in k:
         if x[6] >= now_ms: continue      # candle not closed yet
         if x[6] <= post_ms: continue     # closed before the alert existed
@@ -609,7 +610,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
         # 1-minute candles that OPENED after the alert was published and have closed; nothing from before publication counts
         scan = scan_trade(getf, t["sym"], start, now_ms, t["p"], pcts, sl_pct)
         if rec is not None: _record(rec, scan, pcts)
-        # stop-loss alert: fires only when a 12h candle CLOSES below the stop line, once per alert,
+        # stop-loss alert: fires only when a daily (1D) candle CLOSES below the stop line, once per alert,
         # posted as a reply to the original alert. The first -7% touch stays recorded silently in rec["sl"].
         # Once the stop is confirmed the alert is closed for good: no target posts after it.
         if not t.get("sl_alert"):
