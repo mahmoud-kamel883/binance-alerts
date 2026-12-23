@@ -1,63 +1,94 @@
 {
-  "quote": "USDT",
-  "top_n": 50,
-  "min_quote_volume_24h": 250000,
-  "interval": "1h",
-  "exclude_substrings": [
-    "UP",
-    "DOWN",
-    "BULL",
-    "BEAR"
+ "quote": "USDT",
+ "top_n": 50,
+ "min_quote_volume_24h": 250000,
+ "interval": "1h",
+ "exclude_substrings": [
+  "UP",
+  "DOWN",
+  "BULL",
+  "BEAR"
+ ],
+ "exclude_symbols": [
+  "USDCUSDT",
+  "FDUSDUSDT",
+  "TUSDUSDT",
+  "USDPUSDT",
+  "EURUSDT",
+  "DAIUSDT",
+  "UUSDT",
+  "BUSDUSDT",
+  "USDDUSDT",
+  "USDEUSDT",
+  "PYUSDUSDT",
+  "RLUSDUSDT",
+  "USD1USDT",
+  "USDSUSDT",
+  "USDJUSDT",
+  "USDYUSDT",
+  "USDFUSDT",
+  "USDRUSDT",
+  "XUSDUSDT",
+  "AEURUSDT",
+  "EURIUSDT",
+  "EURCUSDT",
+  "EURTUSDT",
+  "GYENUSDT",
+  "FRAXUSDT",
+  "LUSDUSDT",
+  "CRVUSDUSDT",
+  "GHOUSDT",
+  "DOLAUSDT",
+  "MIMUSDT",
+  "SUSDUSDT",
+  "ALUSDUSDT",
+  "USTUSDT",
+  "USTCUSDT",
+  "XSGDUSDT",
+  "ZUSDUSDT",
+  "BUIDLUSDT"
+ ],
+ "rsi_period": 14,
+ "rsi_cross_level": 45,
+ "rsi_lookback": 6,
+ "ma_period": 20,
+ "volume_period": 20,
+ "volume_multiple": 1.5,
+ "trend_filter": {
+  "enabled": true,
+  "interval": "4h",
+  "ma_period": 200
+ },
+ "breakout_period": 3,
+ "required_conditions": [
+  "rsi_recovery",
+  "above_ma",
+  "volume_spike",
+  "breakout"
+ ],
+ "min_conditions_met": 4,
+ "max_1h_change_pct": 10,
+ "cooldown_candles": 12,
+ "max_alerts_per_run": 5,
+ "reference_levels_pct": [
+  2,
+  4,
+  10,
+  25
+ ],
+ "watchlist_file": "watchlist.txt",
+ "max_alerts_per_day": 5,
+ "btc_regime": {
+  "symbol": "BTCUSDT",
+  "ma_period": 50,
+  "band_pct": 0.5
+ },
+ "halal_filter": {
+  "enabled": true,
+  "file": "halal_list.json",
+  "allow": [
+   "halal"
   ],
-  "exclude_symbols": [
-    "USDCUSDT",
-    "FDUSDUSDT",
-    "TUSDUSDT",
-    "USDPUSDT",
-    "EURUSDT",
-    "DAIUSDT"
-  ],
-  "rsi_period": 14,
-  "rsi_cross_level": 45,
-  "rsi_lookback": 6,
-  "ma_period": 20,
-  "volume_period": 20,
-  "volume_multiple": 1.5,
-  "trend_filter": {
-    "enabled": true,
-    "interval": "4h",
-    "ma_period": 200
-  },
-  "breakout_period": 3,
-  "required_conditions": [
-    "rsi_recovery",
-    "above_ma",
-    "volume_spike",
-    "breakout"
-  ],
-  "min_conditions_met": 4,
-  "max_1h_change_pct": 10,
-  "cooldown_candles": 12,
-  "max_alerts_per_run": 5,
-  "reference_levels_pct": [
-    2,
-    4,
-    10,
-    25
-  ],
-  "watchlist_file": "watchlist.txt",
-  "max_alerts_per_day": 5,
-  "btc_regime": {
-    "symbol": "BTCUSDT",
-    "ma_period": 50,
-    "band_pct": 0.5
-  },
-  "halal_filter": {
-    "enabled": true,
-    "file": "halal_list.json",
-    "allow": [
-      "halal"
-    ],
-    "log_excluded": true
-  }
+  "log_excluded": true
+ }
 }

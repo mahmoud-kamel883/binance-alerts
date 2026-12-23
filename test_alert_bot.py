@@ -410,6 +410,37 @@ class ManualFormatNoScore(unittest.TestCase):
         m = b.fmt("ABCUSDT", 100.0, {"rsi_recovery": True}, 45.0, 1.0, 0, score=7.8, regime="NEUTRAL")
         self.assertNotIn("⛳", m); self.assertNotIn("Score", m)
 
+class StablecoinGuard(unittest.TestCase):
+    def test_stablecoins_are_recognised(self):
+        for s in ("UUSDT", "USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "DAIUSDT", "BUSDUSDT", "PYUSDUSDT", "EURUSDT"):
+            self.assertTrue(b.is_stable(s), s)
+
+    def test_real_coins_are_not_flagged(self):
+        for s in ("BANDUSDT", "BIOUSDT", "BTCUSDT", "SENTUSDT", "WLDUSDT"):
+            self.assertFalse(b.is_stable(s), s)
+
+    def test_watchlist_scan_skips_a_stablecoin(self):
+        wl = {"U", "BAND", "BIO"}
+        cfg = dict(b.CFG); cfg["watchlist_file"] = None
+        def fake_get(path, params=None):
+            if path.endswith("/exchangeInfo"):
+                return {"symbols": [{"symbol": s + "USDT", "status": "TRADING", "isSpotTradingAllowed": True}
+                                    for s in ("U", "BAND", "BIO")]}
+            if path.endswith("/ticker/24hr"):
+                return [{"symbol": s + "USDT", "quoteVolume": "5000000", "priceChangePercent": "1.0"}
+                        for s in ("U", "BAND", "BIO")]
+            return []
+        old = b._load_watchlist
+        b._load_watchlist = lambda c: wl
+        try:
+            rows, stats = b._watch(fake_get, cfg, log=lambda *a: None)
+        finally:
+            b._load_watchlist = old
+        syms = [r[1] for r in rows]
+        self.assertNotIn("UUSDT", syms)
+        self.assertIn("BANDUSDT", syms)
+        self.assertGreaterEqual(stats.get("stable", 0), 1)
+
 class FollowTest(unittest.TestCase):
     def test_follow_up_once_and_expiry(self):
         import os, tempfile

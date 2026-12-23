@@ -812,6 +812,23 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
             log("halal report write failed: %s" % type(e).__name__)
     return {"sent": sent, "failures": failures, "stopped": stopped}
 
+# Mahmoud's rule (Dec 23 2026): a dollar (or euro) stablecoin must never be postable. The watchlist
+# is his own list, so the guard sits in the scan itself rather than only in config, and it covers any
+# stablecoin that is added to the list later.
+STABLE_BASES = {
+    "USDT", "USDC", "FDUSD", "TUSD", "DAI", "BUSD", "USDP", "USDD", "USDE", "PYUSD", "RLUSD", "USD1",
+    "USDS", "USDJ", "USDY", "USDF", "USDR", "XUSD", "EUR", "AEUR", "EURI", "EURC", "EURT", "GYEN", "FRAX",
+    "LUSD", "CRVUSD", "GHO", "DOLA", "MIM", "SUSD", "ALUSD", "UST", "USTC", "XSGD", "ZUSD", "BUIDL",
+    "U",
+}
+
+def is_stable(sym, c=None):
+    """True when the coin itself is a stablecoin (a USDT pair on a pegged dollar/euro token)."""
+    c = c or CFG
+    s = str(sym or "").upper()
+    base = s[:-len(c["quote"])] if s.endswith(c["quote"]) else s
+    return base in STABLE_BASES
+
 def _load_watchlist(c):
     fn = c.get("watchlist_file")
     if not fn: return None
@@ -831,6 +848,10 @@ def _watch(getf, c, log=print):
             s = x["symbol"]
             if not (s in tradable and s.endswith(c["quote"]) and s[:-len(c["quote"])] in wl):
                 continue
+            if is_stable(s, c):
+                stats["stable"] = stats.get("stable", 0) + 1
+                log("skip %s: stablecoin" % s)
+                continue
             st, note = halal_ruling(s, c, hl)
             if st is not None and st not in hl["allow"]:
                 reason = st if st in ("haram", "conditional") else "not_listed"
@@ -845,7 +866,7 @@ def _watch(getf, c, log=print):
         return rows, stats
     for x in getf("/api/v3/ticker/24hr"):
         s = x["symbol"]
-        if not s.endswith(c["quote"]) or s in c["exclude_symbols"]: continue
+        if not s.endswith(c["quote"]) or s in c["exclude_symbols"] or is_stable(s, c): continue
         base = s[:-len(c["quote"])]
         if any(base.endswith(b) for b in c["exclude_substrings"]): continue
         qv = float(x["quoteVolume"])
