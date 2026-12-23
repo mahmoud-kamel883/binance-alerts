@@ -205,7 +205,10 @@ class T(unittest.TestCase):
 
     def test_react_extra_one_per_bot_best_effort(self):
         import os as _os
-        old = {k: _os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN_2", "TELEGRAM_BOT_TOKEN_3", "TELEGRAM_BOT_TOKEN_4")}
+        # the ambient env is cleaned too: CI sets the real tokens, which would otherwise be picked up here
+        old = {k: _os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN_2",
+                                               "TELEGRAM_BOT_TOKEN_3", "TELEGRAM_BOT_TOKEN_4")}
+        _os.environ.pop("TELEGRAM_BOT_TOKEN", None)      # the posting bot -> skipped in this test
         _os.environ["TELEGRAM_BOT_TOKEN_2"] = "t2"
         _os.environ["TELEGRAM_BOT_TOKEN_3"] = "t3"
         _os.environ.pop("TELEGRAM_BOT_TOKEN_4", None)   # missing token -> skipped
