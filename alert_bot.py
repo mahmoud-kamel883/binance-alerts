@@ -387,6 +387,7 @@ def send(text, reply_to=None, chat=None):
 # Extra bots that react to every message this bot posts. Each one needs its token in the
 # named env var and must be an admin of the chat; the emoji must be allowed in the channel.
 REACTION_BOTS = [
+    ("TELEGRAM_BOT_TOKEN", "\U0001F525"),     # the posting bot itself - fire
     ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),   # thumbs up
     ("TELEGRAM_BOT_TOKEN_3", "\u2764"),       # red heart
     ("TELEGRAM_BOT_TOKEN_4", "\U0001F44F"),   # clapping hands

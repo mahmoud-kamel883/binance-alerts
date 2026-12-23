@@ -441,6 +441,14 @@ class StablecoinGuard(unittest.TestCase):
         self.assertIn("BANDUSDT", syms)
         self.assertGreaterEqual(stats.get("stable", 0), 1)
 
+class FourReactions(unittest.TestCase):
+    def test_four_bots_with_distinct_emojis_including_the_poster(self):
+        bots = b.REACTION_BOTS
+        self.assertEqual(len(bots), 4, bots)
+        self.assertEqual(bots[0][0], "TELEGRAM_BOT_TOKEN")      # the bot that posts also reacts
+        emojis = [e for _, e in bots]
+        self.assertEqual(len(set(emojis)), 4, emojis)           # one distinct emoji each
+
 class FollowTest(unittest.TestCase):
     def test_follow_up_once_and_expiry(self):
         import os, tempfile
