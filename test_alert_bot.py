@@ -57,7 +57,7 @@ class T(unittest.TestCase):
         for label, v, p in (("🥇 TP1", "102", 2), ("🥈 TP2", "104", 4), ("🥉 TP3", "110", 10), ("🏆 TP4", "125", 25)):
             self.assertIn("%s ➜ %s (+%g%%)" % (label, v, p), m)
         self.assertIn("SPOT", m); self.assertNotIn("/4", m)
-        self.assertIn("⛳ Score: 7.8/10", m); self.assertIn("🌐 BTC Regime: NEUTRAL", m)
+        self.assertNotIn("⛳", m); self.assertNotIn("Score", m); self.assertIn("🌐 BTC Regime: NEUTRAL", m)
         self.assertNotIn("e-", m)
 
     def test_small_price_has_no_scientific_notation(self):
@@ -189,17 +189,19 @@ class T(unittest.TestCase):
         os.environ.pop("TELEGRAM_CHAT_ID", None)
         self.assertEqual(b.chats_for({"msg": 5}, "e1"), {})
 
-    def test_chats_for_looks_up_the_public_post_for_a_mirrored_coin(self):
+    def test_chats_for_looks_up_the_public_post_for_a_manual_trade_only(self):
         import os
         os.environ.pop("TELEGRAM_CHAT_ID", None)
         old = b._public_post_id
         b._public_post_id = lambda sym: 8378
         try:
-            got = b.chats_for({"sym": "XVGUSDT", "msg": 1500}, "e1", lookup=True)
+            manual = b.chats_for({"sym": "WLDUSDT", "msg": 1500, "manual": True}, "e1", lookup=True)
+            auto = b.chats_for({"sym": "WLDUSDT", "msg": 1500}, "e1", lookup=True)
         finally:
             b._public_post_id = old
-        self.assertEqual(got.get(b.PUBLIC_CHAT), 8378)
-        self.assertEqual(got.get("None"), None)
+        self.assertEqual(manual.get(b.PUBLIC_CHAT), 8378)
+        self.assertEqual(auto.get(b.PUBLIC_CHAT), None)   # an automatic alert is not in the public channel
+        self.assertEqual(manual.get("None"), None)
 
     def test_react_extra_one_per_bot_best_effort(self):
         import os as _os
@@ -350,8 +352,63 @@ class FormatExact(unittest.TestCase):
                           "🥇 TP1 ➜ 102 (+2%)", "🥈 TP2 ➜ 104 (+4%)",
                           "🥉 TP3 ➜ 110 (+10%)", "🏆 TP4 ➜ 125 (+25%)", "",
                           "🛑 Stop Loss ➜ 93 (-7%)", "",
-                          "⛳ Score: 7.8/10", "", "🌐 BTC Regime: NEUTRAL"])
+                          "🌐 BTC Regime: NEUTRAL"])
         self.assertEqual(m, want)
+
+class ManualFormatNoScore(unittest.TestCase):
+    def test_manual_post_has_no_score_line(self):
+        m = b.fmt("ABCUSDT", 100.0, {"rsi_recovery": True}, 45.0, 1.0, 0, regime="NEUTRAL")
+        self.assertNotIn("Score", m)
+        self.assertNotIn("⛳", m)
+        want = "\n".join(["🚀 BINANCE SIGNAL", "═" * 19, "",
+                           "🪙 Pair      : ABC/USDT", "📈 Direction : BUY (SPOT)", "",
+                           "💰 Entry Price : 100", "", "🎯 Targets", "",
+                           "🥇 TP1 ➜ 102 (+2%)", "🥈 TP2 ➜ 104 (+4%)",
+                           "🥉 TP3 ➜ 110 (+10%)", "🏆 TP4 ➜ 125 (+25%)", "",
+                           "🛑 Stop Loss ➜ 93 (-7%)", "",
+                           "🌐 BTC Regime: NEUTRAL"])
+        self.assertEqual(m, want)
+
+    def test_manual_post_goes_to_both_channels_with_a_post_id_each(self):
+        import tempfile, os as _os, time as _t
+        d = tempfile.mkdtemp(); sp = _os.path.join(d, "state.json")
+        sent = []
+        real_get, real_send = b.get, b.send
+        def fake_get(path, params=None):
+            if path.endswith("/klines"):
+                now = int(_t.time() * 1000)
+                return [[now - i * 3600000, "100", "101", "99", "100.5", "1000",
+                         now - i * 3600000 + 3599999, "0", 1, "0", "0", "0"] for i in range(60, 0, -1)]
+            if path.endswith("/ticker/price"): return {"price": "100.5"}
+            if path.endswith("/ticker/24hr"): return {"priceChangePercent": "1.5"}
+            return []
+        def fake_send(text, reply_to=None, chat=None):
+            sent.append(chat or _os.environ.get("TELEGRAM_CHAT_ID"))
+            return {"ok": True, "result": {"message_id": 100 + len(sent)}}
+        env = {k: _os.environ.get(k) for k in ("MANUAL_SYMBOL", "TELEGRAM_CHAT_ID", "STATE_FILE", "HISTORY_FILE", "EXTRA_CHAT_ID")}
+        _os.environ.update({"MANUAL_SYMBOL": "ABCUSDT", "TELEGRAM_CHAT_ID": "-100priv", "STATE_FILE": sp,
+                            "HISTORY_FILE": _os.path.join(d, "history.json")})
+        _os.environ.pop("EXTRA_CHAT_ID", None)
+        b.get, b.send = fake_get, fake_send
+        try:
+            import manual_alert
+            rc = manual_alert.main()
+        finally:
+            b.get, b.send = real_get, real_send
+            for k, v in env.items():
+                if v is None: _os.environ.pop(k, None)
+                else: _os.environ[k] = v
+        self.assertEqual(rc, 0)
+        self.assertEqual(sent, ["-100priv", b.PUBLIC_CHAT])          # VIP first, then the public channel
+        st = json.load(open(sp))
+        eid = list(st["tracked"])[0]
+        rec = st["tracked"][eid]
+        self.assertTrue(rec["manual"])
+        self.assertEqual(rec["chats"], {"-100priv": 101, b.PUBLIC_CHAT: 102})
+
+    def test_automatic_alert_has_no_score_either(self):
+        m = b.fmt("ABCUSDT", 100.0, {"rsi_recovery": True}, 45.0, 1.0, 0, score=7.8, regime="NEUTRAL")
+        self.assertNotIn("⛳", m); self.assertNotIn("Score", m)
 
 class FollowTest(unittest.TestCase):
     def test_follow_up_once_and_expiry(self):

@@ -346,42 +346,17 @@ def fmt(sym, price, res, rsi_v, chg, close_ms, c=None, score=None, regime=None):
         lines.append("%s TP%d ➜ %s (+%g%%)" % (medal, i + 1, _num(price * (1 + p / 100.0)), p))
     lines += ["",
               "🛑 Stop Loss ➜ %s (-%g%%)" % (_num(price * (1 - sl / 100.0)), sl),
-              "",
-              "⛳ Score: %s/10" % ("%.1f" % score if score is not None else "N/A"),
-              "",
-              "🌐 BTC Regime: %s" % (regime or "N/A")]
+              ""]
+    # Mahmoud's rule (Dec 23 2026): no score line in any published alert, automatic or manual.
+    # score_of() still runs for the control panel and logs; it is simply not printed.
+    lines.append("🌐 BTC Regime: %s" % (regime or "N/A"))
     return "\n".join(lines)
 
 
-# Follow-ups (target hits / stop) for these symbols are posted to the public channel too.
-MIRROR_CHATS = {"XVGUSDT": "-1001499166030"}
-
-
-def send_mirror(t, text, eid=None):
-    """Best effort: the same follow-up in the mirror chat, as a reply to the coin's own post there.
-    Never posts standalone: when that channel has no post for the coin, nothing is sent."""
-    try:
-        chat = MIRROR_CHATS.get(str((t or {}).get("sym", "")).upper())
-        if not chat:
-            return
-        chats = chats_for(t, eid)
-        if str(chat) in chats:
-            return          # send_update already replied there
-        mid = _public_post_id((t or {}).get("sym"))
-        if not mid:
-            print("mirror skipped for %s: no post in that channel to reply to" % (t or {}).get("sym"))
-            return
-        old = os.environ.get("TELEGRAM_CHAT_ID")
-        os.environ["TELEGRAM_CHAT_ID"] = chat
-        try:
-            send(text, mid, chat)
-        finally:
-            if old is None:
-                os.environ.pop("TELEGRAM_CHAT_ID", None)
-            else:
-                os.environ["TELEGRAM_CHAT_ID"] = old
-    except Exception as e:
-        print("mirror send failed: %s" % e)
+# Every channel a coin's own post lives in is tracked per trade in its "chats" map
+# (channel id -> that channel's message id), so one follow-up replies under the coin's post
+# in each channel. Mahmoud's rule (Dec 23 2026): a manual post goes to the VIP channel and the
+# public channel, and its target/stop follow-ups reply under the coin's post in both.
 
 
 def send(text, reply_to=None, chat=None):
@@ -541,11 +516,11 @@ def chats_for(t, eid=None, lookup=False):
     if eid:
         pub = _manual_public_ids().get(str(eid))
         if pub: chats.setdefault(PUBLIC_CHAT, pub)
-    if lookup:
-        want = str(MIRROR_CHATS.get(str((t or {}).get("sym", "")).upper()) or "")
-        if want and want not in chats:
-            mid = _public_post_id((t or {}).get("sym"))
-            if mid: chats[want] = mid
+    if lookup and (t or {}).get("manual") and str(PUBLIC_CHAT) not in chats:
+        # Only a manual post is expected in the public channel; an automatic alert is not mirrored,
+        # so looking a coin up there could reply to an unrelated mention.
+        mid = _public_post_id((t or {}).get("sym"))
+        if mid: chats[str(PUBLIC_CHAT)] = mid
     return chats
 
 
@@ -628,7 +603,6 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                 if not dry and not silent:
                     try:
                         send_update(SL_TEXT, t, eid, sendf, log)
-                        send_mirror(t, SL_TEXT, eid)
                         sent_stop = True
                     except RateLimited: raise
                     except Exception as e:
@@ -659,7 +633,6 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
             if dry: continue
             try:
                 send_update(msg, t, eid, sendf, log)
-                send_mirror(t, msg, eid)
             except RateLimited: raise
             except Exception as e:
                 if _transient(st, "follow:%s:%d" % (eid, i), log, f"follow-up send failed for {eid}: {type(e).__name__}", now_ms):

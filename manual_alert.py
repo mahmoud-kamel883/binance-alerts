@@ -47,23 +47,35 @@ def main():
         return 1
     chg = float(b.get("/api/v3/ticker/24hr", {"symbol": sym})["priceChangePercent"])
 
+    # Manual post: same format as an alert (no score line anywhere since Mahmoud's Dec 23 2026 change).
     msg = b.fmt(sym, live, res, d["rsi"][i], chg, k[i][6], c,
-                score=b.score_of(d, i, c), regime=b.btc_regime(b.get, now, c))
+                regime=b.btc_regime(b.get, now, c))
 
+    # Mahmoud's rule (Dec 23 2026): a manual trade goes to the VIP channel AND the public channel.
+    # Each channel's own message id is kept, so every follow-up replies under the coin's post there.
     main_chat = str(os.environ.get("TELEGRAM_CHAT_ID") or "")
-    body = b.send(msg)                      # the bot's own send()
-    mid = ((body or {}).get("result") or {}).get("message_id")
-    chats = {main_chat: mid}                # channel id -> that channel's own message id
-    extra_chat = (os.environ.get("EXTRA_CHAT_ID") or "").strip()
-    extra_mid = None
-    if extra_chat:
+    targets = [main_chat]
+    for extra in (str(b.PUBLIC_CHAT or ""), (os.environ.get("EXTRA_CHAT_ID") or "").strip()):
+        if extra and extra not in targets:
+            targets.append(extra)
+    chats = {}
+    mid = None
+    for chat in targets:
         try:
-            ebody = send_to(extra_chat, msg)   # same text, same numbers, no state change
-            extra_mid = ((ebody or {}).get("result") or {}).get("message_id")
-            if extra_mid: chats[str(extra_chat)] = extra_mid
-            print("extra chat %s message_id=%s" % (extra_chat, extra_mid))
+            body = send_to(chat, msg) if chat != main_chat else b.send(msg)
+            cmid = ((body or {}).get("result") or {}).get("message_id")
         except Exception as e:
-            print("extra chat send failed: %s" % e)
+            print("chat %s send failed: %s" % (chat, e))
+            if chat == main_chat: raise        # the VIP post is the one that must land
+            continue
+        if cmid:
+            chats[chat] = cmid
+            if chat == main_chat: mid = cmid
+        print("chat %s message_id=%s" % (chat, cmid))
+    if not chats:
+        print("no channel accepted the manual post; nothing recorded")
+        return 1
+    extra_mid = next((v for k, v in chats.items() if k != main_chat), None)
     posted = int(time.time() * 1000)
 
     state_path = os.environ.get("STATE_FILE", os.path.join(b.HERE, "state.json"))
@@ -73,13 +85,13 @@ def main():
     day = b.cairo_day(posted)
     st.setdefault("daily", {})[day] = st.get("daily", {}).get(day, 0) + 1
     st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1,
-                                         "posted": posted, "msg": mid, "chats": chats}
+                                         "posted": posted, "msg": mid, "chats": chats, "manual": True}
     b.save_state(state_path, st, posted)
 
     hp = b.history_path_for(state_path)
     h = b.load_history(hp)
     h["alerts"][eid] = {"sym": sym, "p": live, "posted": posted, "t0": k[i][0], "msg": mid, "chats": chats,
-                        "levels": {}, "sl": None, "best": 0.0, "closed": False}
+                        "manual": True, "levels": {}, "sl": None, "best": 0.0, "closed": False}
     b.save_history(h, hp, posted)
 
     print("manual alert posted: %s entry=%s message_id=%s event=%s extra_message_id=%s" % (sym, live, mid, eid, extra_mid))
