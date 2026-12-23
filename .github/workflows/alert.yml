@@ -52,6 +52,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN_2: ${{ secrets.TELEGRAM_BOT_TOKEN_2 }}
           TELEGRAM_BOT_TOKEN_3: ${{ secrets.TELEGRAM_BOT_TOKEN_3 }}
+          TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
           DRY_RUN: ${{ vars.DRY_RUN || '1' }}
           PANEL_STATE_URL: ${{ vars.PANEL_STATE_URL }}
           TEST_POST: ${{ inputs.test_post && '1' || '0' }}
