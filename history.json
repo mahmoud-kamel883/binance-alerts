@@ -1522,22 +1522,6 @@
    "sym": "SENTUSDT",
    "t0": 1797850799999
   },
-  "SENTUSDT|1h|1798016400000": {
-   "best": 0.0,
-   "chats": {
-    "-1001499166030": 8385,
-    "-1001666696916": 1571
-   },
-   "closed": false,
-   "levels": {},
-   "manual": true,
-   "msg": 1571,
-   "p": 0.02654,
-   "posted": 1798022456402,
-   "sl": null,
-   "sym": "SENTUSDT",
-   "t0": 1798016400000
-  },
   "SHELLUSDT|1h|1797055200000": {
    "best": 27.55,
    "closed": true,
