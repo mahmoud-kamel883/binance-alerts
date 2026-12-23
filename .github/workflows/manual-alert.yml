@@ -29,6 +29,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN_2: ${{ secrets.TELEGRAM_BOT_TOKEN_2 }}
           TELEGRAM_BOT_TOKEN_3: ${{ secrets.TELEGRAM_BOT_TOKEN_3 }}
+          TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
           MANUAL_SYMBOL: ${{ inputs.symbol }}
           EXTRA_CHAT_ID: ${{ inputs.extra_chat }}
       - name: Send trade cards to admin (best effort, never blocks the alert)
