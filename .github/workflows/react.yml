@@ -1,0 +1,32 @@
+name: react
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: "Channel id to react in (e.g. -1001499166030)"
+        required: true
+        type: string
+      message_id:
+        description: "Message id to react to"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  react:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the four bot reactions on the post
+        run: python3 react_now.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_TOKEN_2: ${{ secrets.TELEGRAM_BOT_TOKEN_2 }}
+          TELEGRAM_BOT_TOKEN_3: ${{ secrets.TELEGRAM_BOT_TOKEN_3 }}
+          TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
+          REACT_CHAT: ${{ inputs.chat_id }}
+          REACT_MESSAGE: ${{ inputs.message_id }}
