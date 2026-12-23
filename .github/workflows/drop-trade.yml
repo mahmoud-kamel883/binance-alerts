@@ -1,0 +1,69 @@
+name: drop-trade
+
+on:
+  workflow_dispatch:
+    inputs:
+      event_id:
+        description: "Event id to drop (e.g. SENTUSDT|1h|1798016400000)"
+        required: true
+        type: string
+      only_if_msg:
+        description: "Only drop when the stored post ids are one of these (comma separated); guards a re-post"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  drop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Drop the trade from state.json and history.json
+        env:
+          EVENT_ID: ${{ inputs.event_id }}
+          ONLY_IF_MSG: ${{ inputs.only_if_msg }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          eid = os.environ["EVENT_ID"].strip()
+          guard = [x.strip() for x in os.environ.get("ONLY_IF_MSG", "").split(",") if x.strip()]
+          st = json.load(open("state.json"))
+          tr = st.get("tracked", {})
+          rec = tr.get(eid)
+          if rec is None:
+              print("not in state.json:", eid)
+          else:
+              ids = {str(v) for v in (rec.get("chats") or {}).values()}
+              if rec.get("msg"): ids.add(str(rec.get("msg")))
+              if guard and not (ids & set(guard)):
+                  print("guard held: stored ids", sorted(ids), "not in", guard, "- nothing dropped")
+                  raise SystemExit(0)
+              del tr[eid]
+              json.dump(st, open("state.json", "w"), indent=1, sort_keys=True)
+              print("dropped from state.json:", eid, "ids were", sorted(ids))
+          h = json.load(open("history.json"))
+          alerts = h.get("alerts", {})
+          if eid in alerts:
+              hids = {str(v) for v in (alerts[eid].get("chats") or {}).values()}
+              if alerts[eid].get("msg"): hids.add(str(alerts[eid].get("msg")))
+              if guard and not (hids & set(guard)):
+                  print("history guard held:", sorted(hids), "- left in history")
+              else:
+                  del alerts[eid]
+                  json.dump(h, open("history.json", "w"), indent=1, sort_keys=True)
+                  print("dropped from history.json:", eid)
+          else:
+              print("not in history.json:", eid)
+          PY
+      - name: Commit the change
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add state.json history.json
+          git commit -m "drop deleted trade ${{ inputs.event_id }}" || echo "nothing to commit"
+          git pull --rebase origin main || true
+          git push || true
