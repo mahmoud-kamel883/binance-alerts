@@ -440,18 +440,49 @@ PUBLIC_PREVIEW_URL = "https://t.me/s/%s" % PUBLIC_NAME
 REACT_MARKER_KEY = "reacted_posts"
 REACT_MARKER_MAX = 400        # keep the marker bounded; ids are only compared, never reused
 REACT_POSTS_PER_RUN = 5       # cap the work one run can do, so a backlog cannot spam the API
+REACT_PROBE_TRIES = 6         # ids to probe after the newest known one when the preview page has no markup
+REACT_UA = "Mozilla/5.0 (compatible; binance-alerts-bot)"
+
+
+def _tg_page(url, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": REACT_UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
 
 
 def latest_public_post_ids(timeout=15):
     """Post ids currently visible on the public channel's web preview, oldest first."""
-    req = urllib.request.Request(PUBLIC_PREVIEW_URL,
-                                 headers={"User-Agent": "Mozilla/5.0 (compatible; binance-alerts-bot)"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        page = r.read().decode("utf-8", "replace")
+    page = _tg_page(PUBLIC_PREVIEW_URL, timeout=timeout)
     return sorted({int(x) for x in re.findall(r'data-post="%s/(\d+)"' % PUBLIC_NAME, page)})
 
 
-def react_new_public_posts(st, log=print, fetch=None, react=None, limit=REACT_POSTS_PER_RUN, now_ms=None):
+def probe_public_post_ids(start, tries=REACT_PROBE_TRIES, exists=None):
+    """Ids that exist from `start` upward, up to the first gap.
+
+    Fallback for a run whose preview page came back without the post markup: a datacenter IP
+    can be served a stripped page, and without a second source the scan would go quiet without
+    saying so (first live run, Dec 24 2026)."""
+    exists = exists or _public_post_exists
+    out = []
+    mid = int(start)
+    for _ in range(tries):
+        if not exists(mid):
+            break
+        out.append(mid)
+        mid += 1
+    return out
+
+
+def _public_post_exists(mid, timeout=10):
+    try:
+        page = _tg_page("https://t.me/%s/%d?embed=1&mode=tme" % (PUBLIC_NAME, int(mid)), timeout=timeout)
+    except Exception:
+        return False
+    return "tgme_widget_message_bubble" in page and "Post not found" not in page
+
+
+def react_new_public_posts(st, log=print, fetch=None, react=None, limit=REACT_POSTS_PER_RUN, now_ms=None,
+                           probe=None):
     """Put the four bot reactions on every public post that has not had them yet.
 
     The first run only seeds the marker (state["reacted_posts"]) with what is already on the
@@ -461,11 +492,16 @@ def react_new_public_posts(st, log=print, fetch=None, react=None, limit=REACT_PO
     Returns the list of post ids that were fully reacted to this run."""
     fetch = fetch or latest_public_post_ids
     react = react or react_extra
+    probe = probe or probe_public_post_ids
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     ids = fetch()
+    seen = st.get(REACT_MARKER_KEY)
+    if not ids and isinstance(seen, dict) and seen:
+        ids = probe(max(int(k) for k in seen) + 1)
+        if ids:
+            log("reaction scan: preview page had no post ids; probed %s" % (ids,))
     if not ids:
         return []
-    seen = st.get(REACT_MARKER_KEY)
     if not isinstance(seen, dict):
         st[REACT_MARKER_KEY] = {str(i): now_ms for i in ids}
         log("reaction scan: seeded %d existing public posts; only newer posts get reactions" % len(ids))
@@ -952,16 +988,34 @@ def state_selftest(path=None):
     save_state(path, st, now)
     print("state selftest written:", now)
 
-def react_scan_step(st, log=print, save=None, fetch=None, react=None, limit=REACT_POSTS_PER_RUN, now_ms=None):
+def react_scan_step(st, log=print, save=None, fetch=None, react=None, limit=REACT_POSTS_PER_RUN, now_ms=None,
+                    probe=None):
     """Run the public-post scan and persist the state whenever the marker changed.
 
     Seeding counts as a change: the first run only writes the marker (nothing is reacted to),
     and if that write is skipped the next run seeds again, so no post ever gets reactions.
+    A run that finds no post ids leaves a note in state.json (react_scan_note), because the
+    workflow log is not readable from here and a silent no-op is what hid the first failure.
     Returns (reacted ids, changed)."""
     prev = set(st[REACT_MARKER_KEY]) if isinstance(st.get(REACT_MARKER_KEY), dict) else None
-    done = react_new_public_posts(st, log=log, fetch=fetch, react=react, limit=limit, now_ms=now_ms)
+    had_note = st.get("react_scan_note")
+    note = None
+    try:
+        done = react_new_public_posts(st, log=log, fetch=fetch, react=react, limit=limit, now_ms=now_ms,
+                                      probe=probe)
+    except Exception as e:
+        done = []
+        note = "error %s" % type(e).__name__
+        log("reaction scan failed: %s" % type(e).__name__)
     cur = st.get(REACT_MARKER_KEY)
-    changed = isinstance(cur, dict) and (prev is None or set(cur) != prev)
+    if note is None and not isinstance(cur, dict):
+        note = "no post ids from the preview page"
+    if note:
+        st["react_scan_note"] = note
+    else:
+        st.pop("react_scan_note", None)
+    marker_changed = isinstance(cur, dict) and (prev is None or set(cur) != prev)
+    changed = marker_changed or st.get("react_scan_note") != had_note
     if changed and save is not None:
         save(st)
     return done, changed

@@ -527,6 +527,46 @@ class ReactEveryPublicPost(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0]["reacted_posts"]["11"], 5)
+    def test_preview_without_markup_falls_back_to_probing(self):
+        # a datacenter IP can be served a preview page with no post ids (first live run, Dec 24 2026)
+        st = {"reacted_posts": {"10": 1}}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [], probe=lambda start: [11],
+                                        react=self._react(), now_ms=9)
+        self.assertEqual(done, [11])
+        self.assertEqual(self.calls, [(b.PUBLIC_CHAT, 11)])
+    def test_probing_stops_at_the_first_missing_id(self):
+        seen = {}
+        def exists(mid):
+            seen[mid] = True
+            return mid in (11, 12)
+        self.assertEqual(b.probe_public_post_ids(11, tries=5, exists=exists), [11, 12])
+        self.assertEqual(sorted(seen), [11, 12, 13])
+    def test_nothing_found_leaves_a_note_and_saves(self):
+        st = {}
+        saved = []
+        done, changed = b.react_scan_step(st, log=self.log.append, fetch=lambda: [], probe=lambda start: [],
+                                          react=self._react(), save=saved.append, now_ms=11)
+        self.assertEqual(done, [])
+        self.assertTrue(changed)
+        self.assertIn("no post ids", saved[0]["react_scan_note"])
+    def test_a_working_scan_clears_the_note(self):
+        st = {"reacted_posts": {"10": 1}, "react_scan_note": "no post ids from the preview page"}
+        saved = []
+        done, changed = b.react_scan_step(st, log=self.log.append, fetch=lambda: [10],
+                                          react=self._react(), save=saved.append, now_ms=12)
+        self.assertEqual(done, [])
+        self.assertTrue(changed)
+        self.assertNotIn("react_scan_note", saved[0])
+    def test_a_fetch_error_is_noted_and_never_raises(self):
+        def boom():
+            raise OSError("network down")
+        st = {"reacted_posts": {"10": 1}}
+        saved = []
+        done, changed = b.react_scan_step(st, log=self.log.append, fetch=boom, react=self._react(),
+                                          save=saved.append, now_ms=13)
+        self.assertEqual(done, [])
+        self.assertTrue(changed)
+        self.assertEqual(saved[0]["react_scan_note"], "error OSError")
     def test_the_marker_stays_bounded(self):
         old = {"%d" % i: i for i in range(b.REACT_MARKER_MAX + 5)}
         st = {"reacted_posts": dict(old)}
