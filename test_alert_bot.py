@@ -499,6 +499,34 @@ class ReactEveryPublicPost(unittest.TestCase):
                                         react=self._react(fail=True), now_ms=7)
         self.assertEqual(done, [])
         self.assertNotIn("11", st["reacted_posts"])
+    def test_seeding_is_saved(self):
+        # the first run reacts to nothing, so the marker write must not be skipped: otherwise the
+        # next run seeds again and no post ever gets reactions (found in the live run, Dec 24 2026)
+        st = {}
+        saved = []
+        done, changed = b.react_scan_step(st, log=self.log.append, fetch=lambda: [10, 11],
+                                          react=self._react(), save=saved.append, now_ms=3)
+        self.assertEqual(done, [])
+        self.assertTrue(changed)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(sorted(saved[0]["reacted_posts"]), ["10", "11"])
+    def test_nothing_new_does_not_save(self):
+        st = {"reacted_posts": {"10": 1}}
+        saved = []
+        done, changed = b.react_scan_step(st, log=self.log.append, fetch=lambda: [10],
+                                          react=self._react(), save=saved.append, now_ms=4)
+        self.assertEqual(done, [])
+        self.assertFalse(changed)
+        self.assertEqual(saved, [])
+    def test_a_new_post_is_saved(self):
+        st = {"reacted_posts": {"10": 1}}
+        saved = []
+        done, changed = b.react_scan_step(st, log=self.log.append, fetch=lambda: [10, 11],
+                                          react=self._react(), save=saved.append, now_ms=5)
+        self.assertEqual(done, [11])
+        self.assertTrue(changed)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["reacted_posts"]["11"], 5)
     def test_the_marker_stays_bounded(self):
         old = {"%d" % i: i for i in range(b.REACT_MARKER_MAX + 5)}
         st = {"reacted_posts": dict(old)}

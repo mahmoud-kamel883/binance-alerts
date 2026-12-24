@@ -952,6 +952,21 @@ def state_selftest(path=None):
     save_state(path, st, now)
     print("state selftest written:", now)
 
+def react_scan_step(st, log=print, save=None, fetch=None, react=None, limit=REACT_POSTS_PER_RUN, now_ms=None):
+    """Run the public-post scan and persist the state whenever the marker changed.
+
+    Seeding counts as a change: the first run only writes the marker (nothing is reacted to),
+    and if that write is skipped the next run seeds again, so no post ever gets reactions.
+    Returns (reacted ids, changed)."""
+    prev = set(st[REACT_MARKER_KEY]) if isinstance(st.get(REACT_MARKER_KEY), dict) else None
+    done = react_new_public_posts(st, log=log, fetch=fetch, react=react, limit=limit, now_ms=now_ms)
+    cur = st.get(REACT_MARKER_KEY)
+    changed = isinstance(cur, dict) and (prev is None or set(cur) != prev)
+    if changed and save is not None:
+        save(st)
+    return done, changed
+
+
 def react_scan_cli():
     """One-off: react to a single post (REACT_ONLY=<id>) or run the scan now. Used to test the
     four reactions on a post that has none, without touching the alert path."""
@@ -962,9 +977,9 @@ def react_scan_cli():
         return 0 if len(got) == len(REACTION_BOTS) else 1
     path = os.environ.get("STATE_FILE", os.path.join(HERE, "state.json"))
     st = load_state(path)
-    done = react_new_public_posts(st, now_ms=int(time.time() * 1000))
-    save_state(path, st, int(time.time() * 1000))
-    print("reaction scan done: %s" % (done or "nothing new"))
+    now = int(time.time() * 1000)
+    done, changed = react_scan_step(st, save=lambda s: save_state(path, s, now), now_ms=now)
+    print("reaction scan done: %s%s" % (done or "nothing new", "" if changed else " (state unchanged)"))
     return 0
 
 
@@ -983,8 +998,8 @@ if __name__ == "__main__":
         try:
             path = os.environ.get("STATE_FILE", os.path.join(HERE, "state.json"))
             st = load_state(path)
-            if react_new_public_posts(st):
-                save_state(path, st, int(time.time() * 1000))
+            now = int(time.time() * 1000)
+            react_scan_step(st, save=lambda s: save_state(path, s, now), now_ms=now)
         except Exception as e:
             print("reaction scan skipped: %s" % type(e).__name__)
     sys.exit(exit_code(r))
