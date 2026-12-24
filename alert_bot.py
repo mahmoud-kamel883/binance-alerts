@@ -386,11 +386,14 @@ def send(text, reply_to=None, chat=None):
 
 # Extra bots that react to every message this bot posts. Each one needs its token in the
 # named env var and must be an admin of the chat; the emoji must be allowed in the channel.
+# All four bots react with the same emoji: thumbs up (Mahmoud, Dec 24 2026, voice note
+# 3:08 PM: "خلي الأربع تفاعلات زر اللايك" / "هذا التفاعل 👍"). One 👍 per bot, so a post
+# shows 👍 4. Replaces the old fire / thumbs up / red heart / clapping mix.
 REACTION_BOTS = [
-    ("TELEGRAM_BOT_TOKEN", "\U0001F525"),     # the posting bot itself - fire
-    ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),   # thumbs up
-    ("TELEGRAM_BOT_TOKEN_3", "\u2764"),       # red heart
-    ("TELEGRAM_BOT_TOKEN_4", "\U0001F44F"),   # clapping hands
+    ("TELEGRAM_BOT_TOKEN", "\U0001F44D"),     # the posting bot itself
+    ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),
+    ("TELEGRAM_BOT_TOKEN_3", "\U0001F44D"),
+    ("TELEGRAM_BOT_TOKEN_4", "\U0001F44D"),
 ]
 
 # Reactions go to the public channel only (Mahmoud, Dec 20 2026: "انا عايز تفاعل في العامه بس").

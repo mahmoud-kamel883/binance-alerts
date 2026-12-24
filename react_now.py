@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Put the four bot reactions on one existing channel post (workflow_dispatch only).
 
-Mahmoud's ask (Dec 23 2026): four distinct reactions from the four channel bots on the
-latest public post. The three extra bots are the same ones that react to every automatic
-post (thumbs up, heart, clapping); the posting bot adds the fourth (fire).
+Mahmoud's ask (Dec 24 2026 3:08 PM): all four channel bots react with thumbs up, and the
+latest public post was switched over to 👍 the same day. Earlier (Dec 23) the four were
+fire / thumbs up / red heart / clapping.
 Prints one line per bot so the run log says exactly which emoji went through.
 """
 import json, os, urllib.request
 
+# All four bots use thumbs up (Mahmoud, Dec 24 2026 3:08 PM: "خلي الأربع تفاعلات زر اللايك").
 BOTS = [
-    ("TELEGRAM_BOT_TOKEN", "\U0001F525"),    # posting bot (@Kamel999bot) - fire
-    ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),  # thumbs up
-    ("TELEGRAM_BOT_TOKEN_3", "\u2764"),      # red heart
-    ("TELEGRAM_BOT_TOKEN_4", "\U0001F44F"),  # clapping hands
+    ("TELEGRAM_BOT_TOKEN", "\U0001F44D"),    # posting bot (@Kamel999bot)
+    ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),
+    ("TELEGRAM_BOT_TOKEN_3", "\U0001F44D"),
+    ("TELEGRAM_BOT_TOKEN_4", "\U0001F44D"),
 ]
 
 

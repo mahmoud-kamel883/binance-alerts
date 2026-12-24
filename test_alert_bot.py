@@ -227,7 +227,7 @@ class T(unittest.TestCase):
         self.assertEqual([c[0] for c in calls], ["t2", "t3"])       # t4 has no token
         self.assertEqual([c[1] for c in calls], ["-1001499166030", "-1001499166030"])
         self.assertEqual([c[2] for c in calls], [42, 42])
-        self.assertNotEqual(calls[0][3], calls[1][3])               # distinct emoji per bot
+        self.assertEqual([c[3] for c in calls], ["\U0001F44D", "\U0001F44D"])  # every bot reacts 👍
         self.assertEqual(done, ["TELEGRAM_BOT_TOKEN_2"])            # only the successful one
         self.assertTrue(any("failed" in l and "TELEGRAM_BOT_TOKEN_3" in l for l in self.log))
 
@@ -445,12 +445,12 @@ class StablecoinGuard(unittest.TestCase):
         self.assertGreaterEqual(stats.get("stable", 0), 1)
 
 class FourReactions(unittest.TestCase):
-    def test_four_bots_with_distinct_emojis_including_the_poster(self):
+    def test_four_bots_all_thumbs_up_including_the_poster(self):
         bots = b.REACTION_BOTS
         self.assertEqual(len(bots), 4, bots)
         self.assertEqual(bots[0][0], "TELEGRAM_BOT_TOKEN")      # the bot that posts also reacts
         emojis = [e for _, e in bots]
-        self.assertEqual(len(set(emojis)), 4, emojis)           # one distinct emoji each
+        self.assertEqual(set(emojis), {"\U0001F44D"}, emojis)  # all four = thumbs up (Mahmoud, Dec 24 2026)
 
 class FollowTest(unittest.TestCase):
     def test_follow_up_once_and_expiry(self):
