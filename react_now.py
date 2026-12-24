@@ -35,15 +35,26 @@ def react(token, chat, mid, emoji):
         return False, "%s %s" % (type(e).__name__, detail)
 
 
+def bots_for_run():
+    """The bots to react with. REACT_EMOJIS (comma separated, one per bot, in order) overrides
+    the emoji for a single run without touching the default list above."""
+    raw = (os.environ.get("REACT_EMOJIS") or "").strip()
+    if not raw:
+        return BOTS
+    wanted = [e.strip() for e in raw.split(",") if e.strip()]
+    return [(name, wanted[i]) for i, (name, _default) in enumerate(BOTS) if i < len(wanted)]
+
+
 def main():
     chat = (os.environ.get("REACT_CHAT") or "").strip()
     mid = (os.environ.get("REACT_MESSAGE") or "").strip()
     if not chat or not mid:
         print("REACT_CHAT and REACT_MESSAGE are required")
         return 1
-    print("reacting to chat %s message %s" % (chat, mid))
+    bots = bots_for_run()
+    print("reacting to chat %s message %s with %d bots" % (chat, mid, len(bots)))
     ok_count = 0
-    for env_name, emoji in BOTS:
+    for env_name, emoji in bots:
         token = os.environ.get(env_name)
         if not token:
             print("%s %s: SKIPPED (token not set)" % (env_name, emoji))
@@ -52,7 +63,7 @@ def main():
         print("%s %s: %s (%s)" % (env_name, emoji, "ok" if ok else "FAILED", note))
         if ok:
             ok_count += 1
-    print("reactions accepted: %d of %d" % (ok_count, len(BOTS)))
+    print("reactions accepted: %d of %d" % (ok_count, len(bots)))
     return 0
 
 
