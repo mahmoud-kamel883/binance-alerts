@@ -227,7 +227,7 @@ class T(unittest.TestCase):
         self.assertEqual([c[0] for c in calls], ["t2", "t3"])       # t4 has no token
         self.assertEqual([c[1] for c in calls], ["-1001499166030", "-1001499166030"])
         self.assertEqual([c[2] for c in calls], [42, 42])
-        self.assertEqual([c[3] for c in calls], ["\U0001F44D", "\U0001F44D"])  # every bot reacts 👍
+        self.assertNotEqual(calls[0][3], calls[1][3])               # distinct emoji per bot
         self.assertEqual(done, ["TELEGRAM_BOT_TOKEN_2"])            # only the successful one
         self.assertTrue(any("failed" in l and "TELEGRAM_BOT_TOKEN_3" in l for l in self.log))
 
@@ -445,12 +445,66 @@ class StablecoinGuard(unittest.TestCase):
         self.assertGreaterEqual(stats.get("stable", 0), 1)
 
 class FourReactions(unittest.TestCase):
-    def test_four_bots_all_thumbs_up_including_the_poster(self):
+    def test_four_bots_with_distinct_emojis_including_the_poster(self):
         bots = b.REACTION_BOTS
         self.assertEqual(len(bots), 4, bots)
         self.assertEqual(bots[0][0], "TELEGRAM_BOT_TOKEN")      # the bot that posts also reacts
         emojis = [e for _, e in bots]
-        self.assertEqual(set(emojis), {"\U0001F44D"}, emojis)  # all four = thumbs up (Mahmoud, Dec 24 2026)
+        self.assertEqual(len(set(emojis)), 4, emojis)           # one distinct emoji each
+
+class ReactEveryPublicPost(unittest.TestCase):
+    """Every new public post gets the four reactions once, and only once (Mahmoud, Dec 24 2026)."""
+    def setUp(self):
+        self.log = []
+        self.calls = []
+    def _react(self, ok_n=None, fail=False):
+        def react(chat, mid, log=print, **kw):
+            self.calls.append((chat, mid))
+            if fail: raise RuntimeError("telegram down")
+            n = ok_n if ok_n is not None else len(b.REACTION_BOTS)
+            return ["TELEGRAM_BOT_TOKEN"] * n
+        return react
+    def test_first_run_seeds_the_marker_and_reacts_to_nothing(self):
+        st = {}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [10, 11, 12],
+                                        react=self._react())
+        self.assertEqual(done, [])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(sorted(st["reacted_posts"]), ["10", "11", "12"])
+    def test_new_post_gets_the_four_once(self):
+        st = {"reacted_posts": {"10": 1, "11": 2}}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [10, 11, 12],
+                                        react=self._react(), now_ms=999)
+        self.assertEqual(done, [12])
+        self.assertEqual(self.calls, [(b.PUBLIC_CHAT, 12)])
+        self.assertEqual(st["reacted_posts"]["12"], 999)
+        self.calls.clear()
+        self.assertEqual(b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [10, 11, 12],
+                                                  react=self._react(), now_ms=1000), [])
+        self.assertEqual(self.calls, [])
+    def test_a_partial_reaction_set_is_retried_next_run(self):
+        st = {"reacted_posts": {"10": 1}}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [10, 11],
+                                        react=self._react(ok_n=2), now_ms=5)
+        self.assertEqual(done, [])
+        self.assertNotIn("11", st["reacted_posts"])
+        self.calls.clear()
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [10, 11],
+                                        react=self._react(), now_ms=6)
+        self.assertEqual(done, [11])
+        self.assertEqual(len(self.calls), 1)
+    def test_a_telegram_error_does_not_stop_the_run(self):
+        st = {"reacted_posts": {"10": 1}}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [10, 11],
+                                        react=self._react(fail=True), now_ms=7)
+        self.assertEqual(done, [])
+        self.assertNotIn("11", st["reacted_posts"])
+    def test_the_marker_stays_bounded(self):
+        old = {"%d" % i: i for i in range(b.REACT_MARKER_MAX + 5)}
+        st = {"reacted_posts": dict(old)}
+        b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [999999], react=self._react(), now_ms=10**6)
+        self.assertLessEqual(len(st["reacted_posts"]), b.REACT_MARKER_MAX)
+        self.assertIn("999999", st["reacted_posts"])
 
 class FollowTest(unittest.TestCase):
     def test_follow_up_once_and_expiry(self):

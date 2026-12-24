@@ -386,14 +386,14 @@ def send(text, reply_to=None, chat=None):
 
 # Extra bots that react to every message this bot posts. Each one needs its token in the
 # named env var and must be an admin of the chat; the emoji must be allowed in the channel.
-# All four bots react with the same emoji: thumbs up (Mahmoud, Dec 24 2026, voice note
-# 3:08 PM: "خلي الأربع تفاعلات زر اللايك" / "هذا التفاعل 👍"). One 👍 per bot, so a post
-# shows 👍 4. Replaces the old fire / thumbs up / red heart / clapping mix.
+# One reaction per bot, four different emojis (Mahmoud, Dec 24 2026 11:08 PM: "حط الـ٤ على كل
+# منشور" - the four go on every new public post, not only on the bot's own). The thumbs-up-only
+# round earlier the same day is reverted.
 REACTION_BOTS = [
-    ("TELEGRAM_BOT_TOKEN", "\U0001F44D"),     # the posting bot itself
-    ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),
-    ("TELEGRAM_BOT_TOKEN_3", "\U0001F44D"),
-    ("TELEGRAM_BOT_TOKEN_4", "\U0001F44D"),
+    ("TELEGRAM_BOT_TOKEN", "\U0001F525"),     # the posting bot itself - fire
+    ("TELEGRAM_BOT_TOKEN_2", "\U0001F44D"),   # thumbs up
+    ("TELEGRAM_BOT_TOKEN_3", "\u2764"),       # red heart
+    ("TELEGRAM_BOT_TOKEN_4", "\U0001F44F"),   # clapping hands
 ]
 
 # Reactions go to the public channel only (Mahmoud, Dec 20 2026: "انا عايز تفاعل في العامه بس").
@@ -432,6 +432,67 @@ def react_extra(chat_id, message_id, log=print, post=None, bots=None):
         except Exception as e:
             log("reaction %s via %s failed: %s" % (emoji, env_name, type(e).__name__))
     return done
+
+# Every new public post gets the four bot reactions (Mahmoud, Dec 24 2026 11:08 PM). The bot
+# cannot read channel history through the Bot API, so the public web preview is the source of
+# post ids; the marker in state.json keeps each post from being reacted to twice.
+PUBLIC_PREVIEW_URL = "https://t.me/s/%s" % PUBLIC_NAME
+REACT_MARKER_KEY = "reacted_posts"
+REACT_MARKER_MAX = 400        # keep the marker bounded; ids are only compared, never reused
+REACT_POSTS_PER_RUN = 5       # cap the work one run can do, so a backlog cannot spam the API
+
+
+def latest_public_post_ids(timeout=15):
+    """Post ids currently visible on the public channel's web preview, oldest first."""
+    req = urllib.request.Request(PUBLIC_PREVIEW_URL,
+                                 headers={"User-Agent": "Mozilla/5.0 (compatible; binance-alerts-bot)"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        page = r.read().decode("utf-8", "replace")
+    return sorted({int(x) for x in re.findall(r'data-post="%s/(\d+)"' % PUBLIC_NAME, page)})
+
+
+def react_new_public_posts(st, log=print, fetch=None, react=None, limit=REACT_POSTS_PER_RUN, now_ms=None):
+    """Put the four bot reactions on every public post that has not had them yet.
+
+    The first run only seeds the marker (state["reacted_posts"]) with what is already on the
+    channel, so deploying this never sprays reactions over old posts. After that, any post id
+    that is not in the marker gets the four reactions once; a post counts as done only when all
+    four landed, so a partial (or rate-limited) post is retried on the next run.
+    Returns the list of post ids that were fully reacted to this run."""
+    fetch = fetch or latest_public_post_ids
+    react = react or react_extra
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    ids = fetch()
+    if not ids:
+        return []
+    seen = st.get(REACT_MARKER_KEY)
+    if not isinstance(seen, dict):
+        st[REACT_MARKER_KEY] = {str(i): now_ms for i in ids}
+        log("reaction scan: seeded %d existing public posts; only newer posts get reactions" % len(ids))
+        return []
+    todo = [i for i in ids if str(i) not in seen]
+    if not todo:
+        return []
+    done = []
+    for mid in todo[:limit]:
+        try:
+            got = react(PUBLIC_CHAT, mid, log=log)
+        except Exception as e:
+            log("reaction scan: post %s failed (%s); retried next run" % (mid, type(e).__name__))
+            continue
+        if len(got) == len(REACTION_BOTS):
+            seen[str(mid)] = now_ms
+            done.append(mid)
+        else:
+            log("reaction scan: post %s got %d of %d reactions; retried next run"
+                % (mid, len(got), len(REACTION_BOTS)))
+    if len(seen) > REACT_MARKER_MAX:
+        for k in sorted(seen, key=lambda x: seen[x])[:len(seen) - REACT_MARKER_MAX]:
+            seen.pop(k, None)
+    if done:
+        log("reaction scan: four reactions on %d new public post(s): %s" % (len(done), done))
+    return done
+
 
 FOLLOW_WINDOW_MS = 7 * 86400000   # follow each alert for 7 days (Mahmoud's choice, Dec 6 2026), not 48h
 LEVEL_NAMES = ["الاول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
@@ -891,10 +952,39 @@ def state_selftest(path=None):
     save_state(path, st, now)
     print("state selftest written:", now)
 
+def react_scan_cli():
+    """One-off: react to a single post (REACT_ONLY=<id>) or run the scan now. Used to test the
+    four reactions on a post that has none, without touching the alert path."""
+    only = (os.environ.get("REACT_ONLY") or "").strip()
+    if only:
+        got = react_extra(PUBLIC_CHAT, int(only))
+        print("reactions on post %s: %d of %d (%s)" % (only, len(got), len(REACTION_BOTS), got))
+        return 0 if len(got) == len(REACTION_BOTS) else 1
+    path = os.environ.get("STATE_FILE", os.path.join(HERE, "state.json"))
+    st = load_state(path)
+    done = react_new_public_posts(st, now_ms=int(time.time() * 1000))
+    save_state(path, st, int(time.time() * 1000))
+    print("reaction scan done: %s" % (done or "nothing new"))
+    return 0
+
+
 if __name__ == "__main__":
+    if os.environ.get("REACT_SCAN") == "1":
+        sys.exit(react_scan_cli())
     if os.environ.get("TEST_POST") == "1":
         sys.exit(test_post())
     if os.environ.get("STATE_SELFTEST") == "1":
         state_selftest()
-    r = run(dry=os.environ.get("DRY_RUN", "1") != "0")
+    dry = os.environ.get("DRY_RUN", "1") != "0"
+    r = run(dry=dry)
+    # every new public post carries the four bot reactions, whoever posted it (Mahmoud, Dec 24 2026).
+    # Runs after the scan, live mode only, and can never change the run result.
+    if not dry:
+        try:
+            path = os.environ.get("STATE_FILE", os.path.join(HERE, "state.json"))
+            st = load_state(path)
+            if react_new_public_posts(st):
+                save_state(path, st, int(time.time() * 1000))
+        except Exception as e:
+            print("reaction scan skipped: %s" % type(e).__name__)
     sys.exit(exit_code(r))
