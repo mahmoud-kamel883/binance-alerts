@@ -11,6 +11,10 @@ on:
         description: "Message id to react to"
         required: true
         type: string
+      emojis:
+        description: "Optional: comma-separated emojis, one per bot in order (e.g. fire,thumbsup,heart,clap). Leave empty for the default, all thumbs up."
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,3 +34,4 @@ jobs:
           TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
           REACT_CHAT: ${{ inputs.chat_id }}
           REACT_MESSAGE: ${{ inputs.message_id }}
+          REACT_EMOJIS: ${{ inputs.emojis }}
