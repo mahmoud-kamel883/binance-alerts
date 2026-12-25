@@ -1860,21 +1860,6 @@
    "sym": "STEEMUSDT",
    "t0": 1798153200000
   },
-  "STEEMUSDT|1h|1798156800000": {
-   "best": 0.66,
-   "chats": {
-    "-1001666696916": 1590
-   },
-   "closed": false,
-   "last": 0.04018,
-   "levels": {},
-   "msg": 1590,
-   "p": 0.04069,
-   "posted": 1798160527939,
-   "sl": null,
-   "sym": "STEEMUSDT",
-   "t0": 1798160399999
-  },
   "SUSDT|1h|1796220000000": {
    "approx": true,
    "best": 2.15,
