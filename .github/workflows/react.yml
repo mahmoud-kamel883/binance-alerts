@@ -1,23 +1,33 @@
 name: react
 
+# Two modes in one workflow (Mahmoud, 25 Dec 2026: the four reactions must land within ~2 minutes
+# of a new public post):
+#  - schedule (or a dispatch with no message_id): the fast reaction scan. It only reads the public
+#    channel preview and reacts; it never runs the Binance scan and keeps its marker in
+#    react_state.json, so it cannot race alert.yml's state.json.
+#  - dispatch with chat_id + message_id: put the four reactions on that one post (manual use).
 on:
+  schedule:
+    - cron: "*/2 * * * *"
   workflow_dispatch:
     inputs:
       chat_id:
-        description: "Channel id to react in (e.g. -1001499166030)"
-        required: true
-        type: string
-      message_id:
-        description: "Message id to react to"
-        required: true
-        type: string
-      emojis:
-        description: "Optional: comma-separated emojis, one per bot in order (e.g. fire,thumbsup,heart,clap). Leave empty for the default, all thumbs up."
+        description: "Optional: channel id to react in (e.g. -1001499166030). Leave empty to run the scan."
         required: false
         type: string
-
+      message_id:
+        description: "Optional: message id to react to (needs chat_id)."
+        required: false
+        type: string
+      emojis:
+        description: "Optional: comma-separated emojis, one per bot in order (e.g. fire,thumbsup,heart,clap)."
+        required: false
+        type: string
+concurrency:
+  group: react
+  cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   react:
@@ -25,7 +35,19 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Put the four bot reactions on the post
+      - name: Pick the mode
+        id: mode
+        run: |
+          if [ -n "${{ inputs.message_id }}" ]; then
+            echo "mode=one" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=scan" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sync latest marker
+        if: steps.mode.outputs.mode == 'scan'
+        run: git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch --no-tags origin main && git reset --hard FETCH_HEAD
+      - name: React to one post
+        if: steps.mode.outputs.mode == 'one'
         run: python3 react_now.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -35,3 +57,23 @@ jobs:
           REACT_CHAT: ${{ inputs.chat_id }}
           REACT_MESSAGE: ${{ inputs.message_id }}
           REACT_EMOJIS: ${{ inputs.emojis }}
+      - name: Fast scan - four reactions on every new public post
+        if: steps.mode.outputs.mode == 'scan'
+        run: python3 react_scan.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_TOKEN_2: ${{ secrets.TELEGRAM_BOT_TOKEN_2 }}
+          TELEGRAM_BOT_TOKEN_3: ${{ secrets.TELEGRAM_BOT_TOKEN_3 }}
+          TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
+      - name: Save the reaction marker
+        if: always() && steps.mode.outputs.mode == 'scan'
+        run: |
+          if git diff --quiet -- react_state.json; then echo "marker unchanged"; exit 0; fi
+          git config user.name "alert-bot"; git config user.email "alert-bot@users.noreply.github.com"
+          git add react_state.json
+          git commit -m "react marker"
+          for i in 1 2 3; do
+            if git pull --rebase --no-tags origin main && git push origin HEAD:main; then exit 0; fi
+            echo "push attempt $i failed; retrying"; sleep $((i * 5))
+          done
+          echo "could not push the marker"; exit 1
