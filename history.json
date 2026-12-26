@@ -556,6 +556,22 @@
    "sym": "DOGEUSDT",
    "t0": 1795957200000
   },
+  "EDUUSDT|1h|1798279200000": {
+   "best": 0.0,
+   "chats": {
+    "-1001499166030": 8398,
+    "-1001666696916": 1608
+   },
+   "closed": false,
+   "levels": {},
+   "manual": true,
+   "msg": 1608,
+   "p": 0.035,
+   "posted": 1798285666468,
+   "sl": null,
+   "sym": "EDUUSDT",
+   "t0": 1798279200000
+  },
   "ESPUSDT|1h|1797069600000": {
    "best": 2.31,
    "closed": true,
