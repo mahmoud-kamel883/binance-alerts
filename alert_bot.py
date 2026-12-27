@@ -375,13 +375,8 @@ def send(text, reply_to=None, chat=None):
         if e.code == 429: raise RateLimited("telegram", _retry_after(e))
         raise
     if not body.get("ok"): raise RuntimeError("telegram not ok")
-    # Every post carries one reaction from each extra bot (Mahmoud, Dec 20 2026).
-    # Best effort: a missing token, a bot that is not an admin, or an emoji the channel
-    # does not allow is logged and skipped, never blocking the post itself.
-    try:
-        react_extra(chat, (body.get("result") or {}).get("message_id"))
-    except Exception as e:
-        print("reaction fan-out skipped: %s" % type(e).__name__)
+    # No reaction at post time (Mahmoud, Dec 27 2026 6:25 PM): a public post gets the four only
+    # once it is at least REACT_MIN_AGE_MS old, and the reaction scan is what puts them there.
     return body
 
 # Extra bots that react to every message this bot posts. Each one needs its token in the
@@ -441,6 +436,10 @@ REACT_MARKER_KEY = "reacted_posts"
 REACT_MARKER_MAX = 400        # keep the marker bounded; ids are only compared, never reused
 REACT_POSTS_PER_RUN = 5       # cap the work one run can do, so a backlog cannot spam the API
 REACT_PROBE_TRIES = 6         # ids to probe after the newest known one when the preview page has no markup
+# Mahmoud (Dec 27 2026 6:25 PM, voice): no reaction right after publishing. The four go on a
+# post only once it is at least this old; a run that finds a younger post leaves it for the
+# run after (never immediate, never skipped).
+REACT_MIN_AGE_MS = 3 * 60 * 1000
 REACT_UA = "Mozilla/5.0 (compatible; binance-alerts-bot)"
 
 
@@ -454,6 +453,52 @@ def latest_public_post_ids(timeout=15):
     """Post ids currently visible on the public channel's web preview, oldest first."""
     page = _tg_page(PUBLIC_PREVIEW_URL, timeout=timeout)
     return sorted({int(x) for x in re.findall(r'data-post="%s/(\d+)"' % PUBLIC_NAME, page)})
+
+
+def _parse_tg_datetime(value):
+    """Telegram's datetime="2026-12-27T16:25:11+00:00" -> epoch ms, or None."""
+    try:
+        return int(datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").timestamp() * 1000)
+    except Exception:
+        return None
+
+
+def public_post_times(timeout=15):
+    """{post id: publish time in ms} from the public channel's web preview (None when unknown)."""
+    page = _tg_page(PUBLIC_PREVIEW_URL, timeout=timeout)
+    out = {}
+    for block in page.split("tgme_widget_message_wrap")[1:]:
+        m = re.search(r'data-post="%s/(\d+)"' % PUBLIC_NAME, block)
+        if not m:
+            continue
+        d = re.search(r'datetime="([^"]+)"', block)
+        out[int(m.group(1))] = _parse_tg_datetime(d.group(1)) if d else None
+    return out
+
+
+def _public_post_time(mid, timeout=10):
+    """Publish time of one post from its embed page, or None."""
+    try:
+        page = _tg_page("https://t.me/%s/%d?embed=1&mode=tme" % (PUBLIC_NAME, int(mid)), timeout=timeout)
+    except Exception:
+        return None
+    m = re.search(r'datetime="([^"]+)"', page)
+    return _parse_tg_datetime(m.group(1)) if m else None
+
+
+def latest_public_posts(timeout=15):
+    """[(post id, publish time in ms)] from the public preview, oldest first.
+
+    The time is what the 3-minute rule is checked against, so a post whose block carries no
+    datetime gets one more try on its embed page rather than being reacted to blind."""
+    times = public_post_times(timeout=timeout)
+    out = []
+    for mid in sorted(times):
+        ts = times[mid]
+        if ts is None:
+            ts = _public_post_time(mid)
+        out.append((mid, ts))
+    return out
 
 
 def probe_public_post_ids(start, tries=REACT_PROBE_TRIES, exists=None):
@@ -482,7 +527,7 @@ def _public_post_exists(mid, timeout=10):
 
 
 def react_new_public_posts(st, log=print, fetch=None, react=None, limit=REACT_POSTS_PER_RUN, now_ms=None,
-                           probe=None):
+                           probe=None, min_age_ms=REACT_MIN_AGE_MS, time_lookup=None):
     """Put the four bot reactions on every public post that has not had them yet.
 
     The first run only seeds the marker (state["reacted_posts"]) with what is already on the
@@ -490,16 +535,31 @@ def react_new_public_posts(st, log=print, fetch=None, react=None, limit=REACT_PO
     that is not in the marker gets the four reactions once; a post counts as done only when all
     four landed, so a partial (or rate-limited) post is retried on the next run.
     Returns the list of post ids that were fully reacted to this run."""
-    fetch = fetch or latest_public_post_ids
+    fetch = fetch or latest_public_posts
     react = react or react_extra
     probe = probe or probe_public_post_ids
+    time_lookup = time_lookup or _public_post_time
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
-    ids = fetch()
+    times = {}
+    ids = []
+    for item in fetch():
+        if isinstance(item, (tuple, list)):
+            mid, ts = int(item[0]), item[1]
+            if ts:
+                times[mid] = int(ts)
+        else:
+            mid = int(item)
+        ids.append(mid)
+    ids = sorted(set(ids))
     seen = st.get(REACT_MARKER_KEY)
     if not ids and isinstance(seen, dict) and seen:
         ids = probe(max(int(k) for k in seen) + 1)
         if ids:
             log("reaction scan: preview page had no post ids; probed %s" % (ids,))
+            for mid in ids:                      # the 3-minute rule needs a publish time
+                ts = time_lookup(mid)
+                if ts:
+                    times[int(mid)] = int(ts)
     if not ids:
         return []
     if not isinstance(seen, dict):
@@ -511,6 +571,11 @@ def react_new_public_posts(st, log=print, fetch=None, react=None, limit=REACT_PO
         return []
     done = []
     for mid in todo[:limit]:
+        published = times.get(mid)
+        if published and min_age_ms and now_ms - published < min_age_ms:
+            log("reaction scan: post %s is %d s old; the four wait %d min"
+                % (mid, max(0, (now_ms - published) // 1000), min_age_ms // 60000))
+            continue
         try:
             got = react(PUBLIC_CHAT, mid, log=log)
         except Exception as e:

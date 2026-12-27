@@ -531,7 +531,7 @@ class ReactEveryPublicPost(unittest.TestCase):
         # a datacenter IP can be served a preview page with no post ids (first live run, Dec 24 2026)
         st = {"reacted_posts": {"10": 1}}
         done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [], probe=lambda start: [11],
-                                        react=self._react(), now_ms=9)
+                                        react=self._react(), now_ms=9, time_lookup=lambda mid: None)
         self.assertEqual(done, [11])
         self.assertEqual(self.calls, [(b.PUBLIC_CHAT, 11)])
     def test_probing_stops_at_the_first_missing_id(self):
@@ -567,6 +567,34 @@ class ReactEveryPublicPost(unittest.TestCase):
         self.assertEqual(done, [])
         self.assertTrue(changed)
         self.assertEqual(saved[0]["react_scan_note"], "error OSError")
+    def test_a_post_younger_than_three_minutes_waits_for_a_later_run(self):
+        # Mahmoud, Dec 27 2026 6:25 PM: never react right after publishing; 3 minutes minimum.
+        now = 10 ** 7
+        st = {"reacted_posts": {"10": 1}}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [(11, now - 90 * 1000)],
+                                        react=self._react(), now_ms=now)
+        self.assertEqual(done, [])
+        self.assertEqual(self.calls, [])
+        self.assertNotIn("11", st["reacted_posts"])
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [(11, now - 90 * 1000)],
+                                        react=self._react(), now_ms=now + b.REACT_MIN_AGE_MS)
+        self.assertEqual(done, [11])
+        self.assertEqual(self.calls, [(b.PUBLIC_CHAT, 11)])
+
+    def test_an_old_post_is_reacted_to_in_the_same_run(self):
+        now = 10 ** 7
+        st = {"reacted_posts": {"10": 1}}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [(11, now - 600 * 1000)],
+                                        react=self._react(), now_ms=now)
+        self.assertEqual(done, [11])
+
+    def test_an_unknown_publish_time_does_not_block_the_four(self):
+        now = 10 ** 7
+        st = {"reacted_posts": {"10": 1}}
+        done = b.react_new_public_posts(st, log=self.log.append, fetch=lambda: [(11, None)],
+                                        react=self._react(), now_ms=now)
+        self.assertEqual(done, [11])
+
     def test_the_marker_stays_bounded(self):
         old = {"%d" % i: i for i in range(b.REACT_MARKER_MAX + 5)}
         st = {"reacted_posts": dict(old)}
