@@ -488,6 +488,15 @@ class PublicMirror(unittest.TestCase):
                       lambda text, reply_to=None, chat=None: sent.append((chat, reply_to)), log=self.log.append)
         self.assertEqual(sorted(sent), sorted([("-100priv", 701), (b.PUBLIC_CHAT, 702)]))
 
+    def test_once_mirrors_one_alert_then_stays_off(self):
+        self.run_it("once")
+        self.assertEqual([c for c, _ in self.calls], ["-100priv", b.PUBLIC_CHAT])
+        st = b.load_state(self.sp); eid = next(iter(st["tracked"]))
+        self.assertEqual(st["public_mirror_done"], eid)            # one alert only, as asked
+        self.assertFalse(b.public_mirror_on(st, dict(CFG, public_mirror="once")))
+        self.assertTrue(b.public_mirror_on(st, dict(CFG, public_mirror="all")))   # every trade overrides it
+        self.assertFalse(b.public_mirror_on({}, dict(CFG, public_mirror="off")))
+
     def test_a_dry_run_sends_nothing(self):
         b.run(now_ms=NOW, dry=True, state_path=self.sp, c=dict(CFG, public_mirror="all"),
               getf=fake_get(make_klines()), sendf=self.send, log=self.log.append)

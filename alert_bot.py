@@ -400,17 +400,35 @@ REACTION_CHATS = {PUBLIC_CHAT}
 # Automatic alerts go to the public channel too (Mahmoud, Dec 28 2026): a new trade is posted to the
 # VIP channel and to the public channel in the same format - same entry, same targets, same stop - and
 # both message ids are kept, so every target and stop follow-up replies under the coin's own post in
-# each channel. The switch is the PUBLIC_MIRROR repo variable (all / off); config.json "public_mirror"
-# is the default when the variable is unset. Off means VIP only, exactly as before.
-def public_mirror_on(c=None, env=None):
-    """Is the public-channel mirror on? PUBLIC_MIRROR (all/off) wins, config.json public_mirror is the default."""
+# each channel. The switch is the PUBLIC_MIRROR repo variable: "all" (every new trade), "once" (the next
+# trade, then off) or "off" (VIP only, exactly as before); config.json "public_mirror" is the default
+# when the variable is unset.
+def public_mirror_mode(c=None, env=None):
+    """How alerts mirror to the public channel: "all", "once" (one more alert, then off) or "off".
+
+    PUBLIC_MIRROR (the repo variable) wins; config.json "public_mirror" is the default when it is unset."""
     env = os.environ if env is None else env
     raw = env.get("PUBLIC_MIRROR")
     if raw is None or not str(raw).strip():
         raw = (c or CFG).get("public_mirror", "off")
     if isinstance(raw, bool):
-        return raw
-    return str(raw).strip().lower() in ("1", "true", "yes", "on", "all", "every")
+        return "all" if raw else "off"
+    v = str(raw).strip().lower()
+    if v in ("1", "true", "yes", "on", "all", "every"):
+        return "all"
+    if v in ("once", "next"):
+        return "once"
+    return "off"
+
+
+def public_mirror_on(st, c=None, env=None):
+    """Mirror this alert? "once" mirrors exactly one alert - the flag is set when that post lands."""
+    mode = public_mirror_mode(c, env)
+    if mode == "off":
+        return False
+    if mode == "once" and (st or {}).get("public_mirror_done"):
+        return False
+    return True
 
 
 def send_public(sendf, text):
@@ -967,12 +985,14 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 # same format, so its follow-ups reply under the coin's post there too. Best effort by design:
                 # the VIP post is the one that must land, so a mirror failure never fails the run and never
                 # leaves the alert unrecorded (that would publish it twice on the next run).
-                if public_mirror_on(c):
+                if public_mirror_on(st, c):
                     try:
                         pbody = send_public(sendf, msg)
                         pmid = ((pbody or {}).get("result") or {}).get("message_id")
                         if pmid:
                             chats[str(PUBLIC_CHAT)] = pmid
+                            if public_mirror_mode(c) == "once":
+                                st["public_mirror_done"] = eid     # one alert only until re-armed
                             log("public mirror: %s posted to %s message_id=%s" % (sym, PUBLIC_CHAT, pmid))
                         else:
                             log("public mirror: %s sent to %s but returned no message id; follow-ups stay VIP-only"
