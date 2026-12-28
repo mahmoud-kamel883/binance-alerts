@@ -1,0 +1,49 @@
+name: react-later
+
+# The four reactions three minutes after a public post (Mahmoud, 27 Dec 2026: at least 3 minutes,
+# 3-4 minutes - never at post time). This runs on the alert run's own cadence, but in its own
+# workflow and its own concurrency group, so the wait never holds the alert run's lock: the next
+# scan and every target/stop follow-up keep their timing. It places the four through the same scan
+# and the same react_state.json marker as react.yml, so neither path can double-react a post.
+on:
+  workflow_run:
+    workflows: ["binance-alerts"]
+    types: [completed]
+concurrency:
+  group: react-later
+  cancel-in-progress: false
+permissions:
+  contents: write          # only to commit react_state.json
+jobs:
+  react:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync the latest marker
+        run: |
+          GIT="git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30"
+          for i in 1 2 3; do
+            if $GIT fetch --no-tags origin main && git reset --hard FETCH_HEAD; then exit 0; fi
+            echo "sync attempt $i failed; retrying"; sleep $((i * 5))
+          done
+          exit 1
+      - name: Wait for the 3-minute rule, then place the four
+        run: python3 react_later.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_TOKEN_2: ${{ secrets.TELEGRAM_BOT_TOKEN_2 }}
+          TELEGRAM_BOT_TOKEN_3: ${{ secrets.TELEGRAM_BOT_TOKEN_3 }}
+          TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
+      - name: Save the reaction marker
+        if: always()
+        run: |
+          if git diff --quiet -- react_state.json; then echo "marker unchanged"; exit 0; fi
+          git config user.name "alert-bot"; git config user.email "alert-bot@users.noreply.github.com"
+          git add react_state.json
+          git commit -m "react marker"
+          for i in 1 2 3; do
+            if git pull --rebase --no-tags origin main && git push origin HEAD:main; then exit 0; fi
+            echo "push attempt $i failed; retrying"; sleep $((i * 5))
+          done
+          echo "could not push the marker"; exit 1
