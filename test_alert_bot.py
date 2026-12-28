@@ -4,6 +4,9 @@ import alert_bot as b
 # The workflow exports PANEL_STATE_URL, so a paused panel would make every send
 # assertion fail. Tests always run unpaused.
 os.environ.pop("PANEL_STATE_URL", None)
+# The public mirror is a repo variable in the workflow; the suite decides per test, so an inherited
+# PUBLIC_MIRROR must not turn it on behind a test's back.
+os.environ.pop("PUBLIC_MIRROR", None)
 
 IV = 3600000
 NOW = 1_800_000_000_000 - (1_800_000_000_000 % IV) + 5 * 60000  # 5 min after an hour boundary
@@ -26,7 +29,7 @@ def make_klines(n=120, signal=True):
 
 CFG = dict(b.CFG, watchlist_file=None, required_conditions=["rsi_recovery", "volume_spike"], min_conditions_met=2, rsi_cross_level=40,
            rsi_lookback=8, cooldown_candles=3, top_n=1, max_alerts_per_run=5, btc_filter=None, trend_filter=None,
-           halal_filter={"enabled": False})
+           public_mirror="off", halal_filter={"enabled": False})
 
 def fake_get(klines):
     def g(path, params=None):
@@ -412,6 +415,84 @@ class ManualFormatNoScore(unittest.TestCase):
     def test_automatic_alert_has_no_score_either(self):
         m = b.fmt("ABCUSDT", 100.0, {"rsi_recovery": True}, 45.0, 1.0, 0, score=7.8, regime="NEUTRAL")
         self.assertNotIn("⛳", m); self.assertNotIn("Score", m)
+
+class PublicMirror(unittest.TestCase):
+    """An automatic alert also goes to the public channel, same format, same levels (Mahmoud, Dec 28 2026)."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.sp = os.path.join(self.d, "state.json"); self.log = []
+        self.calls = []
+        self.old = {k: os.environ.get(k) for k in ("PUBLIC_MIRROR", "TELEGRAM_CHAT_ID")}
+        os.environ["TELEGRAM_CHAT_ID"] = "-100priv"
+        os.environ.pop("PUBLIC_MIRROR", None)
+
+    def tearDown(self):
+        for k, v in self.old.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+
+    def send(self, text, reply_to=None, chat=None):
+        chat = chat or os.environ.get("TELEGRAM_CHAT_ID")
+        self.calls.append((chat, text))
+        return {"result": {"message_id": 700 + len(self.calls)}}
+
+    def run_it(self, public_mirror="off", sendf=None):
+        return b.run(now_ms=NOW, dry=False, state_path=self.sp, c=dict(CFG, public_mirror=public_mirror),
+                     getf=fake_get(make_klines()), sendf=sendf or self.send, log=self.log.append)
+
+    def test_off_posts_to_the_vip_channel_only(self):
+        r = self.run_it("off")
+        self.assertEqual(r["sent"], 1)
+        self.assertEqual([c for c, _ in self.calls], ["-100priv"])
+        st = b.load_state(self.sp); eid = next(iter(st["tracked"]))
+        self.assertEqual(list(st["tracked"][eid]["chats"]), ["-100priv"])
+        h = b.load_history(b.history_path_for(self.sp))
+        self.assertEqual(list(h["alerts"][eid]["chats"]), ["-100priv"])
+
+    def test_on_posts_the_same_text_to_both_and_keeps_both_ids(self):
+        r = self.run_it("all")
+        self.assertEqual(r["sent"], 1)
+        self.assertEqual([c for c, _ in self.calls], ["-100priv", b.PUBLIC_CHAT])
+        self.assertEqual(self.calls[0][1], self.calls[1][1])       # same entry, targets and stop
+        st = b.load_state(self.sp); eid = next(iter(st["tracked"]))
+        self.assertEqual(st["tracked"][eid]["chats"], {"-100priv": 701, b.PUBLIC_CHAT: 702})
+        h = b.load_history(b.history_path_for(self.sp))
+        self.assertEqual(h["alerts"][eid]["chats"], {"-100priv": 701, b.PUBLIC_CHAT: 702})
+        self.assertEqual(h["alerts"][eid]["msg"], 701)             # the VIP id stays the main one
+
+    def test_repo_variable_wins_over_config(self):
+        os.environ["PUBLIC_MIRROR"] = "off"
+        self.run_it("all")
+        self.assertEqual([c for c, _ in self.calls], ["-100priv"])
+        self.calls.clear(); self.sp = os.path.join(tempfile.mkdtemp(), "state.json")
+        os.environ["PUBLIC_MIRROR"] = "all"
+        self.run_it("off")
+        self.assertEqual([c for c, _ in self.calls], ["-100priv", b.PUBLIC_CHAT])
+
+    def test_a_public_failure_does_not_fail_or_duplicate_the_alert(self):
+        def send(text, reply_to=None, chat=None):
+            chat = chat or os.environ.get("TELEGRAM_CHAT_ID")
+            if chat == b.PUBLIC_CHAT: raise RuntimeError("telegram down")
+            self.calls.append((chat, text)); return {"result": {"message_id": 701}}
+        r = self.run_it("all", sendf=send)
+        self.assertEqual(r["sent"], 1)
+        self.assertEqual(r["failures"], 0)
+        st = b.load_state(self.sp); eid = next(iter(st["tracked"]))
+        self.assertIn(eid, st["sent"])                              # recorded, so never posted twice
+        self.assertEqual(list(st["tracked"][eid]["chats"]), ["-100priv"])
+
+    def test_follow_ups_reply_under_the_coin_post_in_both_channels(self):
+        self.run_it("all")
+        st = b.load_state(self.sp); eid = next(iter(st["tracked"]))
+        sent = []
+        b.send_update("بفضل الله الهدف الاول ✅", st["tracked"][eid], eid,
+                      lambda text, reply_to=None, chat=None: sent.append((chat, reply_to)), log=self.log.append)
+        self.assertEqual(sorted(sent), sorted([("-100priv", 701), (b.PUBLIC_CHAT, 702)]))
+
+    def test_a_dry_run_sends_nothing(self):
+        b.run(now_ms=NOW, dry=True, state_path=self.sp, c=dict(CFG, public_mirror="all"),
+              getf=fake_get(make_klines()), sendf=self.send, log=self.log.append)
+        self.assertEqual(self.calls, [])
+
 
 class StablecoinGuard(unittest.TestCase):
     def test_stablecoins_are_recognised(self):

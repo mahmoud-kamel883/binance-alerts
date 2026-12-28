@@ -78,6 +78,7 @@
  ],
  "watchlist_file": "watchlist.txt",
  "max_alerts_per_day": 5,
+ "public_mirror": "all",
  "btc_regime": {
   "symbol": "BTCUSDT",
   "ma_period": 50,

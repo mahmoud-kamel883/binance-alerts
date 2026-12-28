@@ -397,6 +397,26 @@ PUBLIC_CHAT = "-1001499166030"
 PUBLIC_NAME = "cryptoradar2"
 REACTION_CHATS = {PUBLIC_CHAT}
 
+# Automatic alerts go to the public channel too (Mahmoud, Dec 28 2026): a new trade is posted to the
+# VIP channel and to the public channel in the same format - same entry, same targets, same stop - and
+# both message ids are kept, so every target and stop follow-up replies under the coin's own post in
+# each channel. The switch is the PUBLIC_MIRROR repo variable (all / off); config.json "public_mirror"
+# is the default when the variable is unset. Off means VIP only, exactly as before.
+def public_mirror_on(c=None, env=None):
+    """Is the public-channel mirror on? PUBLIC_MIRROR (all/off) wins, config.json public_mirror is the default."""
+    env = os.environ if env is None else env
+    raw = env.get("PUBLIC_MIRROR")
+    if raw is None or not str(raw).strip():
+        raw = (c or CFG).get("public_mirror", "off")
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in ("1", "true", "yes", "on", "all", "every")
+
+
+def send_public(sendf, text):
+    """Post the same alert text in the public channel through the same sender."""
+    return sendf(text, chat=PUBLIC_CHAT)
+
 
 def _react_post(token, chat_id, message_id, emoji, timeout=10):
     body = json.dumps({"chat_id": chat_id, "message_id": message_id,
@@ -683,8 +703,9 @@ def chats_for(t, eid=None, lookup=False):
         pub = _manual_public_ids().get(str(eid))
         if pub: chats.setdefault(PUBLIC_CHAT, pub)
     if lookup and (t or {}).get("manual") and str(PUBLIC_CHAT) not in chats:
-        # Only a manual post is expected in the public channel; an automatic alert is not mirrored,
-        # so looking a coin up there could reply to an unrelated mention.
+        # A mirrored automatic alert and a manual post both store their public id above, so this lookup
+        # only serves an older manual trade recorded before the public id was kept. A plain automatic
+        # alert with the mirror off is not in the public channel, so it is never looked up there.
         mid = _public_post_id((t or {}).get("sym"))
         if mid: chats[str(PUBLIC_CHAT)] = mid
     return chats
@@ -941,11 +962,30 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 st.setdefault("daily", {})[today] = st.get("daily", {}).get(today, 0) + 1
                 mid = ((body or {}).get("result") or {}).get("message_id")
                 alert_chat = str(os.environ.get("TELEGRAM_CHAT_ID"))
+                chats = {alert_chat: mid}
+                # Mahmoud's rule (Dec 28 2026): an automatic alert is mirrored to the public channel in the
+                # same format, so its follow-ups reply under the coin's post there too. Best effort by design:
+                # the VIP post is the one that must land, so a mirror failure never fails the run and never
+                # leaves the alert unrecorded (that would publish it twice on the next run).
+                if public_mirror_on(c):
+                    try:
+                        pbody = send_public(sendf, msg)
+                        pmid = ((pbody or {}).get("result") or {}).get("message_id")
+                        if pmid:
+                            chats[str(PUBLIC_CHAT)] = pmid
+                            log("public mirror: %s posted to %s message_id=%s" % (sym, PUBLIC_CHAT, pmid))
+                        else:
+                            log("public mirror: %s sent to %s but returned no message id; follow-ups stay VIP-only"
+                                % (sym, PUBLIC_CHAT))
+                    except RateLimited as e:
+                        log("public mirror skipped for %s: %s (the VIP post stands, no retry)" % (eid, e))
+                    except Exception as e:
+                        log("public mirror failed for %s: %s (the VIP post stands)" % (eid, type(e).__name__))
                 st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1, "posted": int(time.time() * 1000),
-                                                     "msg": mid, "chats": {alert_chat: mid}}
+                                                     "msg": mid, "chats": chats}
                 h = load_history(history_path_for(state_path))
                 h["alerts"][eid] = {"sym": sym, "p": live, "posted": st["tracked"][eid]["posted"], "t0": k[i][6],
-                                    "msg": mid, "chats": {alert_chat: mid}, "levels": {}, "sl": None, "best": 0.0, "closed": False}
+                                    "msg": mid, "chats": chats, "levels": {}, "sl": None, "best": 0.0, "closed": False}
                 save_history(h, history_path_for(state_path), now_ms)
                 save_state(state_path, st, now_ms)
             sent += 1
