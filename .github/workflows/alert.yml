@@ -55,6 +55,9 @@ jobs:
           TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
           DRY_RUN: ${{ vars.DRY_RUN || '1' }}
           PANEL_STATE_URL: ${{ vars.PANEL_STATE_URL }}
+          # Automatic alerts also go to the public channel while this is 'all' (Mahmoud, Dec 28 2026).
+          # Set the PUBLIC_MIRROR repo variable to 'off' to go back to VIP only - no code change.
+          PUBLIC_MIRROR: ${{ vars.PUBLIC_MIRROR || '' }}
           TEST_POST: ${{ inputs.test_post && '1' || '0' }}
           STATE_SELFTEST: ${{ inputs.state_selftest && '1' || '0' }}
       - name: Send trade cards to admin (best effort, never blocks an alert)
