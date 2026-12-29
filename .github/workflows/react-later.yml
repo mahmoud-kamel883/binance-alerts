@@ -3,12 +3,14 @@ name: react-later
 # The four reactions three minutes after a public post (Mahmoud, 27 Dec 2026: at least 3 minutes,
 # 3-4 minutes - never at post time). This runs on the alert run's own cadence, but in its own
 # workflow and its own concurrency group, so the wait never holds the alert run's lock: the next
-# scan and every target/stop follow-up keep their timing. It places the four through the same scan
+# scan and every target/stop follow-up keep their timing. Manual posts (manual-alert.yml) are posts
+# too, so they trigger this as well (Mahmoud, 29 Dec 2026). It places the four through the same scan
 # and the same react_state.json marker as react.yml, so neither path can double-react a post.
 on:
   workflow_run:
-    workflows: ["binance-alerts"]
+    workflows: ["binance-alerts", "manual-alert"]
     types: [completed]
+  workflow_dispatch:
 concurrency:
   group: react-later
   cancel-in-progress: false
