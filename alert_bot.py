@@ -437,12 +437,53 @@ def send_public(sendf, text):
 
 
 def _react_post(token, chat_id, message_id, emoji, timeout=10):
+    # emoji None sends an empty list, which clears this bot's own reaction on the message.
+    reaction = [] if emoji is None else [{"type": "emoji", "emoji": emoji}]
     body = json.dumps({"chat_id": chat_id, "message_id": message_id,
-                       "reaction": [{"type": "emoji", "emoji": emoji}]}).encode()
+                       "reaction": reaction}).encode()
     req = urllib.request.Request("https://api.telegram.org/bot%s/setMessageReaction" % token,
                                  data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r).get("ok") is True
+
+
+def clear_extra(chat_id, message_id, log=print, post=None, bots=None):
+    """Take the bot reactions off a public post (Mahmoud, Dec 29 2026: a post whose trade stopped
+    out must not keep them). A bot can only clear its own reaction, so every token has to send an
+    empty list - the same four bots that put them there. Best effort: never raises, never blocks
+    the stop post."""
+    done = []
+    if not chat_id or not message_id:
+        return done
+    if str(chat_id) not in REACTION_CHATS:
+        return done
+    for env_name, _emoji in (bots if bots is not None else REACTION_BOTS):
+        token = os.environ.get(env_name)
+        if not token:
+            continue
+        try:
+            ok = (post or _react_post)(token, chat_id, message_id, None)
+            log("clear reaction via %s: %s" % (env_name, "ok" if ok else "refused"))
+            if ok:
+                done.append(env_name)
+        except Exception as e:
+            log("clear reaction via %s failed: %s" % (env_name, type(e).__name__))
+    return done
+
+
+def clear_public_stop_reactions(t, log=print, clear=None):
+    """Clear the bot reactions on the coin's public post after its trade stopped.
+
+    Only a stopped trade gets here, and the function refuses a trade whose stop is not recorded,
+    so a post that is still open can never lose its reactions."""
+    t = t or {}
+    if not t.get("sl_alert"):
+        return []
+    chats = t.get("chats") or {}
+    mid = chats.get(str(PUBLIC_CHAT)) or chats.get(PUBLIC_CHAT)
+    if not mid:
+        return []
+    return (clear or clear_extra)(PUBLIC_CHAT, mid, log=log)
 
 
 def react_extra(chat_id, message_id, log=print, post=None, bots=None):
@@ -821,6 +862,10 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                         rec["sl_alert"] = hit
                         rec["stop_posted"] = not silent
                         rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped"
+                    if not silent and not dry:
+                        # the stop is published: the coin's public post must not keep the bot
+                        # reactions (Mahmoud, Dec 29 2026). Best effort - the stop post stands.
+                        clear_public_stop_reactions(t, log)
                     if not dry:
                         del tr[eid]                      # stop confirmed: following ends here
                         save_state(state_path, st, now_ms)
