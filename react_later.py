@@ -27,6 +27,40 @@ def load_marker():
         return {}
 
 
+def _probe_fresh(seen, probe=None, time_lookup=None, log=print):
+    """A post that was published seconds ago is often not on the preview page yet.
+
+    The preview is a cached page, so a run that starts right after a publish can find no new
+    post at all and exit without waiting (first manual post, 29 Dec 2026: the run at 19:47:42
+    saw nothing, and the four landed at publish+299 s on the next firing). The post's own embed
+    page answers immediately, so look for the ids just above the newest one already marked and
+    take the publish time from the post itself.
+    """
+    probe = probe or b.probe_public_post_ids
+    time_lookup = time_lookup or b._public_post_time
+    try:
+        keys = [int(k) for k in seen]
+    except Exception:
+        return []
+    if not keys:
+        return []
+    try:
+        ids = probe(max(keys) + 1)
+    except Exception as e:
+        log("probe for a just-published post failed (%s)" % type(e).__name__)
+        return []
+    out = []
+    for mid in ids:
+        if str(mid) in seen:
+            continue
+        ts = time_lookup(int(mid))
+        if ts:
+            out.append((int(mid), int(ts)))
+    if out:
+        log("preview listed no new post; found %s by id" % ([m for m, _ in out],))
+    return out
+
+
 def wait_for_age(st, fetch=None, sleep=None, now_ms=None, min_age_ms=None, log=print):
     """Sleep until the newest unreacted public post is old enough for the four. Returns seconds waited."""
     fetch = fetch or b.latest_public_posts
@@ -40,6 +74,8 @@ def wait_for_age(st, fetch=None, sleep=None, now_ms=None, min_age_ms=None, log=p
         log("public post list unavailable (%s); the scan decides" % type(e).__name__)
         return 0
     fresh = [(mid, int(ts)) for mid, ts in posts if str(mid) not in seen and ts]
+    if not fresh:
+        fresh = _probe_fresh(seen, log=log)
     if not fresh:
         return 0
     mid, ts = max(fresh, key=lambda x: x[1])
