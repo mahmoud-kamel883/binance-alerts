@@ -17,9 +17,15 @@ BOTS = [
 ]
 
 
+CLEAR_WORDS = ("clear", "none", "remove")
+
+
 def react(token, chat, mid, emoji):
+    # An empty reaction list clears this bot's own reaction (Mahmoud, Dec 29 2026: take the
+    # reactions off a public post whose trade stopped out). A bot can only clear its own.
+    reaction = [] if str(emoji).strip().lower() in CLEAR_WORDS else [{"type": "emoji", "emoji": emoji}]
     body = json.dumps({"chat_id": int(chat), "message_id": int(mid),
-                       "reaction": [{"type": "emoji", "emoji": emoji}]}).encode()
+                       "reaction": reaction}).encode()
     req = urllib.request.Request("https://api.telegram.org/bot%s/setMessageReaction" % token,
                                  data=body, headers={"Content-Type": "application/json"})
     try:
@@ -41,6 +47,8 @@ def bots_for_run():
     raw = (os.environ.get("REACT_EMOJIS") or "").strip()
     if not raw:
         return BOTS
+    if raw.lower() in CLEAR_WORDS:
+        return [(name, raw.lower()) for name, _default in BOTS]
     wanted = [e.strip() for e in raw.split(",") if e.strip()]
     return [(name, wanted[i]) for i, (name, _default) in enumerate(BOTS) if i < len(wanted)]
 
