@@ -862,9 +862,10 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                         rec["sl_alert"] = hit
                         rec["stop_posted"] = not silent
                         rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped"
-                    if not silent and not dry:
-                        # the stop is published: the coin's public post must not keep the bot
-                        # reactions (Mahmoud, Dec 29 2026). Best effort - the stop post stands.
+                    if not dry:
+                        # the trade is over - a published stop or a silent one: the coin's public
+                        # post must not keep the bot reactions (Mahmoud, Dec 29 2026). Best effort,
+                        # and only ever for a trade whose stop is recorded, never an open one.
                         clear_public_stop_reactions(t, log)
                     if not dry:
                         del tr[eid]                      # stop confirmed: following ends here
