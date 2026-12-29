@@ -796,13 +796,13 @@ class ClearStopReactions(unittest.TestCase):
         self.assertEqual(cleared, [])                # a post that is still open keeps its reactions
         self.assertEqual(len(sent), 1)               # the target posted as usual
 
-    def test_a_silent_stop_does_not_clear(self):
+    def test_a_silent_stop_clears_too(self):
         t0 = 999_999_960_000
         tracked = {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7, "done": [0],
                           "chats": {"-1001499166030": 8402}}}
         sent, cleared = self._run(tracked, self._stop_getf(t0))
         self.assertEqual(sent, [])                   # nothing is published for a silent stop
-        self.assertEqual(cleared, [])                # so there is no published stop to clear for
+        self.assertEqual(len(cleared), 1)            # but the trade is over: the post is cleared
 
 
 class FollowTest(unittest.TestCase):
