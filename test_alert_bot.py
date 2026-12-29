@@ -692,6 +692,119 @@ class ReactEveryPublicPost(unittest.TestCase):
         self.assertLessEqual(len(st["reacted_posts"]), b.REACT_MARKER_MAX)
         self.assertIn("999999", st["reacted_posts"])
 
+class ClearStopReactions(unittest.TestCase):
+    """A public post whose trade stopped loses the bot reactions; a post that is still open never
+    does (Mahmoud, Dec 29 2026, approved as a standing rule)."""
+
+    def setUp(self):
+        self.log = []
+
+    def test_clear_extra_one_empty_reaction_per_bot(self):
+        import os as _os
+        keys = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN_2", "TELEGRAM_BOT_TOKEN_3", "TELEGRAM_BOT_TOKEN_4")
+        old = {k: _os.environ.get(k) for k in keys}
+        for k in keys:
+            _os.environ.pop(k, None)
+        _os.environ["TELEGRAM_BOT_TOKEN"] = "t1"
+        _os.environ["TELEGRAM_BOT_TOKEN_3"] = "t3"
+        calls = []
+
+        def post(tok, chat, mid, emoji):
+            calls.append((tok, chat, mid, emoji))
+            return tok != "t3"                       # one bot refuses, the others still clear
+
+        try:
+            done = b.clear_extra("-1001499166030", 8402, log=self.log.append, post=post)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    _os.environ.pop(k, None)
+                else:
+                    _os.environ[k] = v
+        self.assertEqual([c[0] for c in calls], ["t1", "t3"])     # only the bots that have a token
+        self.assertEqual([c[2] for c in calls], [8402, 8402])
+        self.assertTrue(all(c[3] is None for c in calls))         # an empty list, never an emoji
+        self.assertEqual(done, ["TELEGRAM_BOT_TOKEN"])
+        self.assertTrue(any(("refused" in l or "failed" in l) and "TELEGRAM_BOT_TOKEN_3" in l
+                            for l in self.log))
+
+    def test_clear_extra_never_touches_the_private_channel(self):
+        import os as _os
+        old = _os.environ.get("TELEGRAM_BOT_TOKEN_2")
+        _os.environ["TELEGRAM_BOT_TOKEN_2"] = "t2"
+        calls = []
+        try:
+            done = b.clear_extra("-1001666696916", 1540, log=self.log.append,
+                                 post=lambda *a: calls.append(a) or True)
+        finally:
+            if old is None:
+                _os.environ.pop("TELEGRAM_BOT_TOKEN_2", None)
+            else:
+                _os.environ["TELEGRAM_BOT_TOKEN_2"] = old
+        self.assertEqual(calls, [])
+        self.assertEqual(done, [])
+
+    def test_it_refuses_a_trade_whose_stop_is_not_recorded(self):
+        calls = []
+        open_trade = {"sym": "AAAUSDT", "chats": {"-1001499166030": 8402}}
+        self.assertEqual(b.clear_public_stop_reactions(open_trade, log=self.log.append,
+                                                       clear=lambda *a, **k: calls.append(a)), [])
+        self.assertEqual(calls, [])                  # a post that is still open keeps its reactions
+
+    def _run(self, tracked, getf):
+        import os, tempfile
+        os.environ["TELEGRAM_CHAT_ID"] = "@chan"
+        c = dict(b.CFG)
+        st = {"sent": {}, "tracked": tracked}
+        sent = []
+        sent_fn = lambda m, r=None, chat=None: sent.append((m, r))
+        cleared = []
+        real = b.clear_public_stop_reactions
+        b.clear_public_stop_reactions = lambda t, log=print: cleared.append(dict(t)) or []
+        try:
+            d = tempfile.mkdtemp()
+            path = os.path.join(d, "state.json")
+            b.follow_ups(st, tracked["e1"]["t0"] + 25 * 3600000, False, path, getf, sent_fn, c,
+                         lambda *a: None)
+        finally:
+            b.clear_public_stop_reactions = real
+        return sent, cleared
+
+    def _stop_getf(self, t0):
+        def getf(p, q=None):
+            if q and q.get("interval") == "1d":
+                return [[t0, "100", "100", "92", "92.5", "0", t0 + 24 * 3600000 - 1]]  # close below 93
+            return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
+        return getf
+
+    def test_a_published_stop_clears_the_public_post(self):
+        t0 = 999_999_960_000
+        tracked = {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7,
+                          "chats": {"-1001666696916": 1616, "-1001499166030": 8402}}}
+        sent, cleared = self._run(tracked, self._stop_getf(t0))
+        self.assertEqual(sent, [(b.SL_TEXT, 1616), (b.SL_TEXT, 8402)])   # VIP then public
+        self.assertEqual(len(cleared), 1)            # and the public post loses the bot reactions
+        self.assertEqual(cleared[0]["chats"]["-1001499166030"], 8402)
+
+    def test_an_open_trade_never_clears(self):
+        t0 = 999_999_960_000
+        tracked = {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7,
+                          "chats": {"-1001499166030": 8402}}}
+        def getf_up(p, q=None):
+            return [[t0, "100", "103", "99", "102", "0", t0 + 59999]]   # target hit, no stop
+        sent, cleared = self._run(tracked, getf_up)
+        self.assertEqual(cleared, [])                # a post that is still open keeps its reactions
+        self.assertEqual(len(sent), 1)               # the target posted as usual
+
+    def test_a_silent_stop_does_not_clear(self):
+        t0 = 999_999_960_000
+        tracked = {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7, "done": [0],
+                          "chats": {"-1001499166030": 8402}}}
+        sent, cleared = self._run(tracked, self._stop_getf(t0))
+        self.assertEqual(sent, [])                   # nothing is published for a silent stop
+        self.assertEqual(cleared, [])                # so there is no published stop to clear for
+
+
 class FollowTest(unittest.TestCase):
     def test_follow_up_once_and_expiry(self):
         import os, tempfile
