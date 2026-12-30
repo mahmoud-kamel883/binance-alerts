@@ -323,19 +323,49 @@ class T(unittest.TestCase):
         self.assertEqual(msgs, [])
 
     def test_breakout_required_in_default_config(self):
-        self.assertIn("breakout", b.CFG["required_conditions"]); self.assertEqual(b.CFG["max_alerts_per_day"], 5)
+        self.assertIn("breakout", b.CFG["required_conditions"]); self.assertEqual(b.CFG["max_live_slots"], 2)
+        self.assertNotIn("max_alerts_per_day", b.CFG)
 
-    def test_daily_cap_blocks_after_limit(self):
-        c = dict(CFG, max_alerts_per_day=2); msgs = []
-        json.dump({"sent": {}, "blocked_until": {}, "daily": {b.cairo_day(NOW): 2}}, open(self.sp, "w"))
+    def test_two_live_slots_block_the_next_trade(self):
+        """Mahmoud's rule (30 Dec 2026): two trades live at once. Two published today with no target
+        hit yet and the bot publishes nothing more."""
+        c = dict(CFG, max_live_slots=2); msgs = []
+        json.dump({"sent": {}, "blocked_until": {},
+                   "slots": {"AAAUSDT|1h|1": NOW, "BBBUSDT|1h|2": NOW}}, open(self.sp, "w"))
         b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
-        self.assertEqual(msgs, []); self.assertTrue(any("daily cap" in l for l in self.log))
+        self.assertEqual(msgs, []); self.assertTrue(any("slots full" in l for l in self.log), self.log)
 
-    def test_daily_cap_counts_sent(self):
-        c = dict(CFG, max_alerts_per_day=2); msgs = []
+    def test_publishing_takes_one_of_todays_slots(self):
+        c = dict(CFG, max_live_slots=2); msgs = []
         b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
         self.assertEqual(len(msgs), 1)
-        self.assertEqual(json.load(open(self.sp))["daily"][b.cairo_day(NOW)], 1)
+        st = json.load(open(self.sp))
+        self.assertEqual(list(st["slots"].values()), [NOW])
+        self.assertEqual(st["daily"][b.cairo_day(NOW)], 1)
+
+    def test_a_target_hit_frees_a_slot_and_a_stop_does_not(self):
+        """One trade hit a target (slot free), the other stopped out (slot stays spent): exactly one
+        new trade may go out, and a stop on its own never opens a slot."""
+        c = dict(CFG, max_live_slots=2); msgs = []
+        json.dump({"sent": {}, "blocked_until": {},
+                   "slots": {"AAAUSDT|1h|1": NOW, "BBBUSDT|1h|2": NOW}}, open(self.sp, "w"))
+        json.dump({"alerts": {"AAAUSDT|1h|1": {"levels": {"2": NOW}},
+                              "BBBUSDT|1h|2": {"levels": {}, "sl": NOW, "stop_posted": True}}},
+                  open(os.path.join(self.d, "history.json"), "w"))
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
+        self.assertEqual(len(msgs), 1, self.log)
+
+    def test_both_targets_free_both_slots(self):
+        c = dict(CFG, max_live_slots=2); msgs = []
+        json.dump({"sent": {}, "blocked_until": {},
+                   "slots": {"AAAUSDT|1h|1": NOW, "BBBUSDT|1h|2": NOW}}, open(self.sp, "w"))
+        json.dump({"alerts": {"AAAUSDT|1h|1": {"levels": {"2": NOW}},
+                              "BBBUSDT|1h|2": {"levels": {"2": NOW}}}},
+                  open(os.path.join(self.d, "history.json"), "w"))
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
+        # the gate opens both slots; the fake market data only offers one candidate, so one goes out
+        self.assertEqual(len(msgs), 1, self.log)
+        self.assertFalse(any("slots full" in l for l in self.log), self.log)
 
     def test_no_signal_no_alert(self):
         msgs = []; self.go(make_klines(signal=False), msgs.append); self.assertEqual(msgs, [])
@@ -1053,14 +1083,14 @@ class TrendFilter(unittest.TestCase):
         self.assertEqual(b.CFG["volume_multiple"], 1.5)
         self.assertTrue(b.CFG["trend_filter"]["enabled"])
         self.assertEqual(b.CFG["trend_filter"]["ma_period"], 200)
-        self.assertEqual(b.CFG["max_alerts_per_day"], 5)
+        self.assertEqual(b.CFG["max_live_slots"], 2)
 
     def test_live_config_entry_settings(self):
         """Dec 8 2026: ma_period 20 and rsi_cross_level 45; everything else stays as it was."""
         self.assertEqual(b.CFG["ma_period"], 20)
         self.assertEqual(b.CFG["rsi_cross_level"], 45)
         self.assertEqual(b.CFG["volume_multiple"], 1.5)
-        self.assertEqual(b.CFG["max_alerts_per_day"], 5)
+        self.assertEqual(b.CFG["max_live_slots"], 2)
         self.assertTrue(b.CFG["trend_filter"]["enabled"])
         self.assertEqual(b.CFG["trend_filter"]["ma_period"], 200)
         self.assertNotIn("record_tp1_result", b.CFG)
