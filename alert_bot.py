@@ -230,29 +230,31 @@ def live_slots(st, h, now_ms):
 
 
 def seed_slots(st, h, now_ms, log=print):
-    """First run after the slot rule (30 Dec 2026): the automatic posts already made today take
-    today's slots, so deploying the rule cannot hand out two extra trades the same day.
+    """Make the slot ledger hold every automatic trade published today (Cairo), not just the ones
+    written since the rule went live.
 
-    Manual posts are marked manual by manual_alert.py and never take a slot; earlier days are
+    It runs every scan and only adds what is missing, so the ledger repairs itself: the rule went in
+    mid-day on 30 Dec 2026, and a run that publishes must not drop today's earlier trades from the
+    count. Manual posts are marked manual by manual_alert.py and never take a slot; earlier days are
     ignored because only today's trades count."""
-    if "slots" in st:
-        return st["slots"]
     today = cairo_day(now_ms)
-    seeded = {}
+    slots = st.setdefault("slots", {})
+    added = []
     for eid, posted in (st.get("sent") or {}).items():
         try:
             if cairo_day(int(posted)) != today:
                 continue
         except (TypeError, ValueError):
             continue
+        if eid in slots:
+            continue
         rec = ((h.get("alerts") or {}).get(eid) or {})
         if rec.get("manual") or ((st.get("tracked") or {}).get(eid) or {}).get("manual"):
             continue
-        seeded[eid] = int(posted)
-    st["slots"] = seeded
-    if seeded:
-        log("live slots seeded from today's automatic posts: %s" % ", ".join(sorted(seeded)))
-    return seeded
+        slots[eid] = int(posted); added.append(eid)
+    if added:
+        log("live slots: today's automatic posts in the ledger: %s" % ", ".join(sorted(added)))
+    return slots
 
 
 def event_id(symbol, interval, open_time_ms): return f"{symbol}|{interval}|{open_time_ms}"
