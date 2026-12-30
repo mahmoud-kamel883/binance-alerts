@@ -355,6 +355,15 @@ class T(unittest.TestCase):
         b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
         self.assertEqual(len(msgs), 1, self.log)
 
+    def test_the_ledger_keeps_todays_earlier_trades(self):
+        """The rule went live mid-day: a ledger written after a publish must still count the trades
+        that were already published earlier today."""
+        c = dict(CFG, max_live_slots=2); msgs = []
+        json.dump({"sent": {"OLDUSDT|1h|0": NOW, "AAAUSDT|1h|1": NOW}, "blocked_until": {},
+                   "slots": {"AAAUSDT|1h|1": NOW}}, open(self.sp, "w"))
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
+        self.assertEqual(msgs, []); self.assertTrue(any("slots full" in l for l in self.log), self.log)
+
     def test_both_targets_free_both_slots(self):
         c = dict(CFG, max_live_slots=2); msgs = []
         json.dump({"sent": {}, "blocked_until": {},
