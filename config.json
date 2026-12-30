@@ -91,5 +91,8 @@
   ],
   "log_excluded": true
  },
- "max_live_slots": 2
+ "max_live_slots": 2,
+ "suppress_stop_events": [
+  "TAOUSDT|1h|1798588800000"
+ ]
 }
