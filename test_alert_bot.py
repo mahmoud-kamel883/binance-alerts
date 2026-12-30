@@ -913,6 +913,36 @@ class FollowTest(unittest.TestCase):
         b.follow_ups(st, t0 + 26 * 3600000, False, path, getf, sent_fn, c, lambda *a: None)
         self.assertEqual(len(sent), 1)                  # nothing more for either alert
 
+    def test_a_suppressed_event_posts_no_stop_but_still_closes(self):
+        import os, tempfile
+        os.environ["TELEGRAM_CHAT_ID"] = "@chan"
+        t0 = 999_999_960_000
+        # e1 is named in suppress_stop_events (TAO); e2 is not and must keep posting its stop
+        c = dict(b.CFG); c["suppress_stop_events"] = ["e1"]
+        st = {"sent": {}, "tracked": {
+            "e1": {"sym": "TAOUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7},
+            "e2": {"sym": "BBBUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 8}}}
+        def getf(p, q=None):
+            if q and q.get("interval") == "1d":
+                return [[t0, "100", "100", "92", "92.5", "0", t0 + 24 * 3600000 - 1]]  # daily close below 93
+            return [[t0, "100", "101", "99", "100", "0", t0 + 59999]]
+        sent = []; sent_fn = lambda m, r=None, chat=None: sent.append((m, r))
+        logs = []
+        d = tempfile.mkdtemp(); path = os.path.join(d, "state.json"); hp = os.path.join(d, "history.json")
+        b.follow_ups(st, t0 + 25 * 3600000, False, path, getf, sent_fn, c, logs.append)
+        self.assertEqual(sent, [(b.SL_TEXT, 8)])        # e1 suppressed, e2 posts as before
+        self.assertEqual(st["tracked"], {})             # both stops confirmed: following ends here
+        h = b.load_history(hp)["alerts"]
+        self.assertEqual(h["e1"]["reason"], "stopped")
+        self.assertEqual(h["e1"]["sl_alert"], t0)
+        self.assertFalse(h["e1"]["stop_posted"])        # no post on either channel
+        self.assertTrue(h["e1"]["stop_suppressed"])     # and the record says why
+        self.assertTrue(h["e2"]["stop_posted"])         # every other coin keeps the general rule
+        self.assertNotIn("stop_suppressed", h["e2"])
+        self.assertTrue(any("SUPPRESSED stop" in x for x in logs))
+        b.follow_ups(st, t0 + 26 * 3600000, False, path, getf, sent_fn, c, logs.append)
+        self.assertEqual(len(sent), 1)                  # no retry, nothing more for either alert
+
     def test_stop_alert_ignores_a_wick_through_the_stop(self):
         import os, tempfile
         os.environ["TELEGRAM_CHAT_ID"] = "@chan"
