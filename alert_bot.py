@@ -206,6 +206,55 @@ def cairo_day(now_ms):
         tz = datetime.timezone(datetime.timedelta(hours=2))
     return datetime.datetime.fromtimestamp(now_ms / 1000, tz).strftime("%Y-%m-%d")
 
+def live_slots(st, h, now_ms):
+    """Live slots used today: automatic trades published today (Cairo) that have hit no target yet.
+
+    Mahmoud's rule (30 Dec 2026): at most two trades live at once. Two are published, then the bot
+    stops until one of them hits a target - one target hit frees one slot, two free both. A stop does
+    NOT free a slot (a stop is not a target), so a stopped trade keeps its slot spent for the day.
+    Slots reset at Cairo midnight, because only today's trades are counted. Manual posts go through
+    manual_alert.py, never take a slot and are never blocked by this gate."""
+    today = cairo_day(now_ms)
+    used, open_evs = 0, []
+    for eid, posted in sorted((st.get("slots") or {}).items()):
+        try:
+            if cairo_day(int(posted)) != today:
+                continue
+        except (TypeError, ValueError):
+            continue
+        levels = ((h.get("alerts") or {}).get(eid) or {}).get("levels") or {}
+        if levels:
+            continue                      # any target hit frees the slot
+        used += 1; open_evs.append(eid)
+    return used, open_evs
+
+
+def seed_slots(st, h, now_ms, log=print):
+    """First run after the slot rule (30 Dec 2026): the automatic posts already made today take
+    today's slots, so deploying the rule cannot hand out two extra trades the same day.
+
+    Manual posts are marked manual by manual_alert.py and never take a slot; earlier days are
+    ignored because only today's trades count."""
+    if "slots" in st:
+        return st["slots"]
+    today = cairo_day(now_ms)
+    seeded = {}
+    for eid, posted in (st.get("sent") or {}).items():
+        try:
+            if cairo_day(int(posted)) != today:
+                continue
+        except (TypeError, ValueError):
+            continue
+        rec = ((h.get("alerts") or {}).get(eid) or {})
+        if rec.get("manual") or ((st.get("tracked") or {}).get(eid) or {}).get("manual"):
+            continue
+        seeded[eid] = int(posted)
+    st["slots"] = seeded
+    if seeded:
+        log("live slots seeded from today's automatic posts: %s" % ", ".join(sorted(seeded)))
+    return seeded
+
+
 def event_id(symbol, interval, open_time_ms): return f"{symbol}|{interval}|{open_time_ms}"
 
 def load_state(path):
@@ -220,6 +269,7 @@ def save_state(path, st, now_ms):
         st["retry"] = {k: v for k, v in st["retry"].items() if now_ms - v.get("ts", 0) < STATE_KEEP_MS}
         if not st["retry"]: del st["retry"]
     if "daily" in st: st["daily"] = {k: v for k, v in st["daily"].items() if k >= cairo_day(now_ms - 3 * 86400000)}
+    if "slots" in st: st["slots"] = {k: v for k, v in st["slots"].items() if cairo_day(v) >= cairo_day(now_ms - 3 * 86400000)}
     tmp = path + ".tmp"
     with open(tmp, "w") as f: json.dump(st, f, indent=1, sort_keys=True)
     os.replace(tmp, path)
@@ -437,53 +487,12 @@ def send_public(sendf, text):
 
 
 def _react_post(token, chat_id, message_id, emoji, timeout=10):
-    # emoji None sends an empty list, which clears this bot's own reaction on the message.
-    reaction = [] if emoji is None else [{"type": "emoji", "emoji": emoji}]
     body = json.dumps({"chat_id": chat_id, "message_id": message_id,
-                       "reaction": reaction}).encode()
+                       "reaction": [{"type": "emoji", "emoji": emoji}]}).encode()
     req = urllib.request.Request("https://api.telegram.org/bot%s/setMessageReaction" % token,
                                  data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r).get("ok") is True
-
-
-def clear_extra(chat_id, message_id, log=print, post=None, bots=None):
-    """Take the bot reactions off a public post (Mahmoud, Dec 29 2026: a post whose trade stopped
-    out must not keep them). A bot can only clear its own reaction, so every token has to send an
-    empty list - the same four bots that put them there. Best effort: never raises, never blocks
-    the stop post."""
-    done = []
-    if not chat_id or not message_id:
-        return done
-    if str(chat_id) not in REACTION_CHATS:
-        return done
-    for env_name, _emoji in (bots if bots is not None else REACTION_BOTS):
-        token = os.environ.get(env_name)
-        if not token:
-            continue
-        try:
-            ok = (post or _react_post)(token, chat_id, message_id, None)
-            log("clear reaction via %s: %s" % (env_name, "ok" if ok else "refused"))
-            if ok:
-                done.append(env_name)
-        except Exception as e:
-            log("clear reaction via %s failed: %s" % (env_name, type(e).__name__))
-    return done
-
-
-def clear_public_stop_reactions(t, log=print, clear=None):
-    """Clear the bot reactions on the coin's public post after its trade stopped.
-
-    Only a stopped trade gets here, and the function refuses a trade whose stop is not recorded,
-    so a post that is still open can never lose its reactions."""
-    t = t or {}
-    if not t.get("sl_alert"):
-        return []
-    chats = t.get("chats") or {}
-    mid = chats.get(str(PUBLIC_CHAT)) or chats.get(PUBLIC_CHAT)
-    if not mid:
-        return []
-    return (clear or clear_extra)(PUBLIC_CHAT, mid, log=log)
 
 
 def react_extra(chat_id, message_id, log=print, post=None, bots=None):
@@ -863,11 +872,6 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                         rec["stop_posted"] = not silent
                         rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped"
                     if not dry:
-                        # the trade is over - a published stop or a silent one: the coin's public
-                        # post must not keep the bot reactions (Mahmoud, Dec 29 2026). Best effort,
-                        # and only ever for a trade whose stop is recorded, never an open one.
-                        clear_public_stop_reactions(t, log)
-                    if not dry:
                         del tr[eid]                      # stop confirmed: following ends here
                         save_state(state_path, st, now_ms)
                         if hist is not None: save_history(hist, history_path, now_ms); dirty = False
@@ -962,6 +966,8 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
     scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = pumped = trend_blocked = 0
     cond_hits = {k: 0 for k in ("rsi_recovery", "above_ma", "volume_spike", "breakout")}
     hstats = {}
+    h_slots = load_history(history_path_for(state_path))
+    seed_slots(st, h_slots, now_ms, log)
     try:
         failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path_for(state_path))
         rows, hstats = _watch(getf, c, log) if (not paused and btc_ok(getf, now_ms, c, log)) else ([], {})
@@ -992,10 +998,17 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                     log("skip %s: up %.1f%% in the last hour (limit %g%%); not published" % (sym, ch1h, lim1h))
                     continue
             eid = event_id(sym, c["interval"], k[i][0])
-            cap = c.get("max_alerts_per_day"); today = cairo_day(now_ms)
-            if cap and st.get("daily", {}).get(today, 0) + sent >= cap and not dry:
-                capped += 1
-                log(f"daily cap {cap} reached for {today}; no more new alerts today"); break
+            today = cairo_day(now_ms)
+            max_slots = c.get("max_live_slots", 2)
+            if max_slots:
+                used, open_evs = live_slots(st, h_slots, now_ms)
+                if used + sent >= max_slots:
+                    capped += 1
+                    log(("would block: " if dry else "slots full: ") +
+                        "%d of %d live slots used on %s%s; no new alert"
+                        % (used + sent, max_slots, today,
+                           (" (" + ", ".join(open_evs) + ")") if open_evs else ""))
+                    break
             if eid in st["sent"]:
                 dup += 1; continue                           # durable same-candle dedupe
             if any(passes(conditions_at(d, j, c), c) for j in range(i - c["cooldown_candles"], i)):
@@ -1024,6 +1037,7 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 st.get("retry", {}).pop("send:" + eid, None)
                 st["sent"][eid] = now_ms
                 st.setdefault("daily", {})[today] = st.get("daily", {}).get(today, 0) + 1
+                st.setdefault("slots", {})[eid] = now_ms      # takes one of today's live slots
                 mid = ((body or {}).get("result") or {}).get("message_id")
                 alert_chat = str(os.environ.get("TELEGRAM_CHAT_ID"))
                 chats = {alert_chat: mid}
