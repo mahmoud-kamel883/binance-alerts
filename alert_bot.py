@@ -856,6 +856,10 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
     tr = st.setdefault("tracked", {})
     pcts = list(c["reference_levels_pct"])
     sl_pct = c.get("stop_loss_pct", 7)
+    # Per-trade stop suppression (Mahmoud, Dec 30 2026, TAO): an event listed here still gets its stop
+    # recorded and the trade closed, but no stop message goes to either channel. The general stop rule
+    # is untouched for every other coin.
+    suppress_stops = set(c.get("suppress_stop_events") or [])
     hist = None if dry else load_history(history_path)
     dirty = False
     for eid, t in list(tr.items()):
@@ -893,12 +897,15 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                 # Mahmoud's rule (Dec 8 2026): a trade that already posted at least one target is
                 # closed silently when the stop condition triggers; nothing goes to the channel.
                 silent = bool(t.get("done"))
-                if silent:
+                suppressed = eid in suppress_stops
+                if suppressed and not silent:
+                    log(f"[SUPPRESSED stop] {eid}: stop confirmed, no post (suppressed by config)")
+                elif silent:
                     log(f"[SILENT stop] {eid}: closed at the stop, no post (targets already posted: {t.get('done')})")
                 else:
                     log(("[DRY-RUN stop] " if dry else "[SEND stop] ") + SL_TEXT + "\n---")
-                sent_stop = dry or silent
-                if not dry and not silent:
+                sent_stop = dry or silent or suppressed
+                if not dry and not silent and not suppressed:
                     try:
                         send_update(SL_TEXT, t, eid, sendf, log)
                         sent_stop = True
@@ -912,7 +919,9 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                     t["sl_alert"] = hit
                     if rec is not None:
                         rec["sl_alert"] = hit
-                        rec["stop_posted"] = not silent
+                        rec["stop_posted"] = not silent and not suppressed
+                        if suppressed:
+                            rec["stop_suppressed"] = True
                         rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped"
                     if not dry:
                         # the trade is over - a published stop or a silent one: the coin's public
