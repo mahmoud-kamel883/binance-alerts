@@ -77,7 +77,6 @@
   25
  ],
  "watchlist_file": "watchlist.txt",
- "max_alerts_per_day": 5,
  "public_mirror": "once",
  "btc_regime": {
   "symbol": "BTCUSDT",
@@ -91,5 +90,6 @@
    "halal"
   ],
   "log_excluded": true
- }
+ },
+ "max_live_slots": 2
 }
