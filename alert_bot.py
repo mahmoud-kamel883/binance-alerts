@@ -869,7 +869,7 @@ def send_update(text, t, eid, sendf, log=print):
     return ok
 
 
-def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=None):
+def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=None, paused=False):
     """Observation only: after an alert, if any closed 1m candle opened after publication has a high at or above
     a reference level (+pct of the alert price), post once per level (all levels in reference_levels_pct).
     Not a realized profit. Tracking ends after the last level is posted or after the follow window (7 days).
@@ -927,8 +927,8 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                     log(f"[SILENT stop] {eid}: closed at the stop, no post (targets already posted: {t.get('done')})")
                 else:
                     log(("[DRY-RUN stop] " if dry else "[SEND stop] ") + SL_TEXT + "\n---")
-                sent_stop = dry or silent or suppressed
-                if not dry and not silent and not suppressed:
+                sent_stop = dry or silent or suppressed or paused
+                if not dry and not paused and not silent and not suppressed:
                     try:
                         send_update(SL_TEXT, t, eid, sendf, log)
                         sent_stop = True
@@ -946,7 +946,7 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
                         if suppressed:
                             rec["stop_suppressed"] = True
                         rec["closed"] = True; rec["closed_at"] = now_ms; rec["reason"] = "stopped"
-                    if not dry:
+                    if not dry and not paused:
                         # the trade is over - a published stop or a silent one: the coin's public
                         # post must not keep the bot reactions (Mahmoud, Dec 29 2026). Best effort,
                         # and only ever for a trade whose stop is recorded, never an open one.
@@ -964,16 +964,18 @@ def follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path=No
         for i in todo:
             if scan["levels"][pcts[i]] is None: break
             msg = follow_text(i, pcts[i])  # sentence only, sent as a native reply to the original alert
-            log(("[DRY-RUN follow-up] " if dry else "[SEND follow-up] ") + msg + "\n---")
+            log(("[DRY-RUN follow-up] " if dry else
+                 ("[PAUSED follow-up, recorded] " if paused else "[SEND follow-up] ")) + msg + "\n---")
             if dry: continue
-            try:
-                send_update(msg, t, eid, sendf, log)
-            except RateLimited: raise
-            except Exception as e:
-                if _transient(st, "follow:%s:%d" % (eid, i), log, f"follow-up send failed for {eid}: {type(e).__name__}", now_ms):
-                    fails += 1
-                save_state(state_path, st, now_ms)
-                break
+            if not paused:
+                try:
+                    send_update(msg, t, eid, sendf, log)
+                except RateLimited: raise
+                except Exception as e:
+                    if _transient(st, "follow:%s:%d" % (eid, i), log, f"follow-up send failed for {eid}: {type(e).__name__}", now_ms):
+                        fails += 1
+                    save_state(state_path, st, now_ms)
+                    break
             done.append(i)
             st.get("retry", {}).pop("follow:%s:%d" % (eid, i), None)
             if len(done) >= len(pcts):
@@ -1024,7 +1026,16 @@ def panel_paused(log=print):
         log("panel state unavailable (%s); running unpaused" % type(e).__name__)
         return False
 
-def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, log=print):
+def publish_paused():
+    """Pause switch (Mahmoud, 1 Jan 2027: no trades and no messages until he says otherwise).
+    While it is on the bot keeps scanning and keeps state.json / history.json up to date exactly as a
+    live run would - alerts, targets and stops are recorded as if published - but nothing is sent to
+    Telegram, no public mirror, no reactions and no card. So resuming does not release a backlog:
+    the events covered by the pause are already recorded, and the next new one is the first to go out."""
+    return os.environ.get("PAUSE_PUBLISH", "0") == "1"
+
+
+def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, log=print, paused=None):
     c = c or CFG; getf = getf or get; sendf = sendf or send
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     state_path = state_path or os.environ.get("STATE_FILE", os.path.join(HERE, "state.json"))
@@ -1041,16 +1052,19 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
             return {"sent": 0, "failures": 0, "stopped": msg, "skipped": True}
     ivl = INTERVAL_MS[c["interval"]]
     sent = failures = 0; stopped = None
-    paused = panel_paused(log)
-    if paused: log("paused from the control panel: no new alerts this run (follow-ups still run)")
+    paused = publish_paused() if paused is None else paused
+    if paused:
+        log("PUBLISH PAUSED (PAUSE_PUBLISH=1): scanning and recording, sending nothing")
+    panel = panel_paused(log)
+    if panel: log("paused from the control panel: no new alerts this run (follow-ups still run)")
     scanned = evaluated = short = stale = all_pass = dup = cooldown = capped = pumped = trend_blocked = 0
     cond_hits = {k: 0 for k in ("rsi_recovery", "above_ma", "volume_spike", "breakout")}
     hstats = {}
     h_slots = load_history(history_path_for(state_path))
     seed_slots(st, h_slots, now_ms, log)
     try:
-        failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path_for(state_path))
-        rows, hstats = _watch(getf, c, log) if (not paused and btc_ok(getf, now_ms, c, log)) else ([], {})
+        failures += follow_ups(st, now_ms, dry, state_path, getf, sendf, c, log, history_path_for(state_path), paused=paused)
+        rows, hstats = _watch(getf, c, log) if (not panel and btc_ok(getf, now_ms, c, log)) else ([], {})
         for qv, sym, chg in rows:
             scanned += 1
             k = getf("/api/v3/klines", {"symbol": sym, "interval": c["interval"], "limit": 120})
@@ -1102,30 +1116,34 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 failures += 1; log(f"skip {eid}: live price unavailable ({type(e).__name__}); not sent, retried next run"); continue
             msg = fmt(sym, live, res, d["rsi"][i], chg, k[i][6], c,
                       score=score_of(d, i, c), regime=btc_regime(getf, now_ms, c, log))
-            log(("[DRY-RUN] " if dry else "[SEND] ") + msg + "\n---")
+            log(("[DRY-RUN] " if dry else
+                 ("[PAUSED, recorded] " if paused else "[SEND] ")) + msg + "\n---")
             if not dry:
-                try:
-                    body = sendf(msg)
-                except RateLimited: raise
-                except Exception as e:
-                    # not marked sent -> retried next run. One network blip is not a broken bot: only a
-                    # repeat failure of the same alert on the next run fails the run.
-                    if _transient(st, "send:" + eid, log, f"send failed for {eid}: {type(e).__name__}", now_ms):
-                        failures += 1
-                    save_state(state_path, st, now_ms)
-                    continue
+                if paused:
+                    body = None            # recorded as published below, nothing leaves the bot
+                else:
+                    try:
+                        body = sendf(msg)
+                    except RateLimited: raise
+                    except Exception as e:
+                        # not marked sent -> retried next run. One network blip is not a broken bot: only a
+                        # repeat failure of the same alert on the next run fails the run.
+                        if _transient(st, "send:" + eid, log, f"send failed for {eid}: {type(e).__name__}", now_ms):
+                            failures += 1
+                        save_state(state_path, st, now_ms)
+                        continue
                 st.get("retry", {}).pop("send:" + eid, None)
                 st["sent"][eid] = now_ms
                 st.setdefault("daily", {})[today] = st.get("daily", {}).get(today, 0) + 1
                 st.setdefault("slots", {})[eid] = now_ms      # takes one of today's live slots
                 mid = ((body or {}).get("result") or {}).get("message_id")
                 alert_chat = str(os.environ.get("TELEGRAM_CHAT_ID"))
-                chats = {alert_chat: mid}
+                chats = {} if paused else {alert_chat: mid}
                 # Mahmoud's rule (Dec 28 2026): an automatic alert is mirrored to the public channel in the
                 # same format, so its follow-ups reply under the coin's post there too. Best effort by design:
                 # the VIP post is the one that must land, so a mirror failure never fails the run and never
                 # leaves the alert unrecorded (that would publish it twice on the next run).
-                if public_mirror_on(st, c):
+                if public_mirror_on(st, c) and not paused:
                     try:
                         pbody = send_public(sendf, msg)
                         pmid = ((pbody or {}).get("result") or {}).get("message_id")
@@ -1142,10 +1160,11 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                     except Exception as e:
                         log("public mirror failed for %s: %s (the VIP post stands)" % (eid, type(e).__name__))
                 st.setdefault("tracked", {})[eid] = {"sym": sym, "p": live, "t0": k[i][6] + 1, "posted": int(time.time() * 1000),
-                                                     "msg": mid, "chats": chats}
+                                                     "msg": mid, "chats": chats, "paused": paused}
                 h = load_history(history_path_for(state_path))
                 h["alerts"][eid] = {"sym": sym, "p": live, "posted": st["tracked"][eid]["posted"], "t0": k[i][6],
-                                    "msg": mid, "chats": chats, "levels": {}, "sl": None, "best": 0.0, "closed": False}
+                                    "msg": mid, "chats": chats, "levels": {}, "sl": None, "best": 0.0, "closed": False,
+                                    "paused": paused}
                 save_history(h, history_path_for(state_path), now_ms)
                 save_state(state_path, st, now_ms)
             sent += 1
@@ -1166,7 +1185,7 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
         log("halal filter: allowed=%d haram=%d conditional=%d not_listed=%d"
             % (hstats.get("allowed", 0), hstats.get("haram", 0),
                hstats.get("conditional", 0), hstats.get("not_listed", 0)))
-    log(f"done: alerts={sent} failures={failures} stopped={stopped} mode={'dry' if dry else 'live'}")
+    log(f"done: alerts={sent} failures={failures} stopped={stopped} mode={'dry' if dry else ('paused' if paused else 'live')}")
     rep = os.environ.get("HALAL_REPORT")
     if rep:
         try:

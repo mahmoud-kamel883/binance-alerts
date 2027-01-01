@@ -1168,3 +1168,76 @@ class TrendFilter(unittest.TestCase):
         self.assertEqual(b.CFG["trend_filter"]["ma_period"], 200)
         self.assertNotIn("record_tp1_result", b.CFG)
         self.assertNotIn("exit_at_tp1", b.CFG)
+
+
+class PauseMode(unittest.TestCase):
+    """Mahmoud, 1 Jan 2027: no trades and no messages until he says otherwise. While paused the bot
+    records exactly what a live run would record, and sends nothing at all."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.sp = os.path.join(self.d, "state.json"); self.log = []
+
+    def test_the_pause_flag_comes_from_the_environment(self):
+        os.environ["PAUSE_PUBLISH"] = "1"
+        try:
+            self.assertTrue(b.publish_paused())
+        finally:
+            os.environ.pop("PAUSE_PUBLISH", None)
+        self.assertFalse(b.publish_paused())
+
+    def test_paused_mode_records_the_alert_and_sends_nothing(self):
+        sent = []
+        r = b.run(now_ms=NOW, dry=False, state_path=self.sp, c=CFG, getf=fake_get(make_klines()),
+                  sendf=sent.append, log=self.log.append, paused=True)
+        self.assertEqual(sent, [], self.log)                    # nothing leaves the bot
+        self.assertEqual(r["sent"], 1)                          # but the alert is recorded
+        st = b.load_state(self.sp)
+        self.assertEqual(list(st["sent"]), [b.event_id("ABCUSDT", CFG["interval"], (NOW - NOW % IV) - IV)])
+        h = b.load_history(b.history_path_for(self.sp))
+        self.assertEqual(len(h["alerts"]), 1)
+        self.assertTrue(list(h["alerts"].values())[0]["paused"])
+        self.assertIn("PAUSED, recorded", "\n".join(self.log))
+        # resuming does not release it: the first live run has nothing left to publish
+        sent2 = []
+        r2 = b.run(now_ms=NOW + 15 * 60000, dry=False, state_path=self.sp, c=CFG,
+                   getf=fake_get(make_klines()), sendf=sent2.append, log=self.log.append, paused=False)
+        self.assertEqual(sent2, [])
+        self.assertEqual(r2["sent"], 0)
+
+    def test_paused_mode_records_a_target_hit_without_sending(self):
+        t0 = 999_999_960_000
+        st = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
+        def getf(p, q=None):
+            if q and q.get("interval") == "1d":
+                return [[t0, "100", "100", "99", "100", "0", t0 + 86400000 - 1]]
+            return [[t0, "100", "103", "99", "100", "0", t0 + 59999]]
+        sent = []
+        b.follow_ups(st, t0 + 25 * 3600000, False, self.sp, getf, lambda *a, **k: sent.append(a),
+                     CFG, self.log.append, paused=True)
+        self.assertEqual(sent, [], self.log)
+        self.assertEqual(st["tracked"]["e1"]["done"], [0])       # recorded as posted
+        h = b.load_history(b.history_path_for(self.sp))
+        self.assertIn("2", h["alerts"]["e1"]["levels"])
+        self.assertIn("PAUSED follow-up, recorded", "\n".join(self.log))
+
+    def test_paused_mode_records_a_stop_without_sending(self):
+        t0 = 999_999_960_000
+        st = {"sent": {}, "tracked": {"e1": {"sym": "AAAUSDT", "p": 100.0, "t0": t0, "posted": t0, "msg": 7}}}
+        def getf(p, q=None):
+            if q and q.get("interval") == "1d":
+                return [[t0, "100", "100", "92", "92.5", "0", t0 + 86400000 - 1]]   # daily close under 93
+            return [[t0, "100", "100.5", "99", "100", "0", t0 + 59999]]
+        sent, cleared = [], []
+        real = b.clear_public_stop_reactions
+        b.clear_public_stop_reactions = lambda t, log=print: cleared.append(t)
+        try:
+            b.follow_ups(st, t0 + 25 * 3600000, False, self.sp, getf, lambda *a, **k: sent.append(a),
+                         CFG, self.log.append, paused=True)
+        finally:
+            b.clear_public_stop_reactions = real
+        self.assertEqual(sent, [], self.log)
+        self.assertEqual(cleared, [])                            # no Telegram call either
+        self.assertNotIn("e1", st["tracked"])
+        h = b.load_history(b.history_path_for(self.sp))
+        self.assertEqual(h["alerts"]["e1"]["reason"], "stopped")
+        self.assertTrue(h["alerts"]["e1"]["sl_alert"])
