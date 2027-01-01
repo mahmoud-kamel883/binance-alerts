@@ -53,7 +53,10 @@ jobs:
           TELEGRAM_BOT_TOKEN_2: ${{ secrets.TELEGRAM_BOT_TOKEN_2 }}
           TELEGRAM_BOT_TOKEN_3: ${{ secrets.TELEGRAM_BOT_TOKEN_3 }}
           TELEGRAM_BOT_TOKEN_4: ${{ secrets.TELEGRAM_BOT_TOKEN_4 }}
-          DRY_RUN: ${{ vars.DRY_RUN || '1' }}
+          # FULL PUBLISH PAUSE, 1 Jan 2027 (Mahmoud: "ماتنشرش اي صفقات او اي رسائل حتى ابلغك" -
+          # no alert, follow-up, stop or any message on either channel). Forced here so no
+          # variable edit can undo it; set this line back to `${{ vars.DRY_RUN || '1' }}` to resume.
+          DRY_RUN: '1'
           PANEL_STATE_URL: ${{ vars.PANEL_STATE_URL }}
           # Automatic alerts also go to the public channel while this is 'all' (Mahmoud, Dec 28 2026).
           # Set the PUBLIC_MIRROR repo variable to 'off' to go back to VIP only - no code change.
@@ -61,7 +64,7 @@ jobs:
           TEST_POST: ${{ inputs.test_post && '1' || '0' }}
           STATE_SELFTEST: ${{ inputs.state_selftest && '1' || '0' }}
       - name: Send trade cards to admin (best effort, never blocks an alert)
-        if: always()
+        if: always() && vars.DRY_RUN != '1'   # paused: no Telegram message of any kind
         continue-on-error: true
         run: python3 -m pip install --quiet --disable-pip-version-check pillow && python3 card.py --from-git
         env:
