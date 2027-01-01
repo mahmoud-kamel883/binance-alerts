@@ -207,43 +207,60 @@ def cairo_day(now_ms):
     return datetime.datetime.fromtimestamp(now_ms / 1000, tz).strftime("%Y-%m-%d")
 
 def live_slots(st, h, now_ms):
-    """Live slots used today: automatic trades published today (Cairo) that have hit no target yet.
+    """Trades holding a live slot: every open trade plus every trade that hit its stop today.
 
-    Mahmoud's rule (30 Dec 2026): at most two trades live at once. Two are published, then the bot
-    stops until one of them hits a target - one target hit frees one slot, two free both. A stop does
-    NOT free a slot (a stop is not a target), so a stopped trade keeps its slot spent for the day.
-    Slots reset at Cairo midnight, because only today's trades are counted. Manual posts go through
-    manual_alert.py, never take a slot and are never blocked by this gate."""
+    Mahmoud's rules, together (30 Dec 2026 and 1 Jan 2027): the cap is two, and a slot is held by
+    - any trade still open - no target hit, not closed - whatever day it was published, and
+    - any trade that hit its stop today (Cairo), because a stop does not free a slot the same day.
+    A target hit frees the slot at once; an expired trade frees it; tomorrow starts clean of the
+    stops, but the trades still open keep their slots. Manual posts never take a slot."""
     today = cairo_day(now_ms)
-    used, open_evs = 0, []
-    for eid, posted in sorted((st.get("slots") or {}).items()):
-        try:
-            if cairo_day(int(posted)) != today:
-                continue
-        except (TypeError, ValueError):
-            continue
-        levels = ((h.get("alerts") or {}).get(eid) or {}).get("levels") or {}
-        if levels:
+    alerts = h.get("alerts") or {}
+    tracked = st.get("tracked") or {}
+    held = []
+
+    def stopped(rec):
+        return bool(rec.get("reason") == "stopped" or rec.get("stop_posted")
+                    or rec.get("stop_suppressed") or rec.get("sl_alert"))
+
+    for eid, rec in sorted(alerts.items(), key=lambda kv: kv[1].get("posted") or 0):
+        if rec.get("levels"):
             continue                      # any target hit frees the slot
-        used += 1; open_evs.append(eid)
-    return used, open_evs
+        if rec.get("manual") or (tracked.get(eid) or {}).get("manual"):
+            continue
+        if stopped(rec):
+            # the stop's own stamp decides its day (sl_alert is the daily close that triggered it);
+            # closed_at can be written later, e.g. by the first scan after the Cairo midnight
+            when = rec.get("sl_alert") or rec.get("closed_at") or rec.get("posted") or 0
+            try:
+                if cairo_day(int(when)) == today:
+                    held.append(eid)      # a stop holds its slot until the end of that Cairo day
+            except (TypeError, ValueError):
+                pass
+            continue
+        if rec.get("closed"):
+            continue                      # expired or fully played out: the slot is free
+        held.append(eid)
+    for eid in sorted((st.get("slots") or {}), key=lambda e: st["slots"][e]):
+        if eid in held or eid in alerts:
+            continue
+        held.append(eid)                  # published, not in the history yet: still open
+    return len(held), held
 
 
 def seed_slots(st, h, now_ms, log=print):
-    """Make the slot ledger hold every automatic trade published today (Cairo), not just the ones
-    written since the rule went live.
+    """Make the slot ledger hold every automatic trade in the sent map, whatever day it was published,
+    not just the ones written since the rule went live.
 
-    It runs every scan and only adds what is missing, so the ledger repairs itself: the rule went in
-    mid-day on 30 Dec 2026, and a run that publishes must not drop today's earlier trades from the
-    count. Manual posts are marked manual by manual_alert.py and never take a slot; earlier days are
-    ignored because only today's trades count."""
-    today = cairo_day(now_ms)
+    It runs every scan and only adds what is missing, so the ledger repairs itself. The gate counts
+    open trades from history.json as well, so this is the belt to that braces: a trade that was
+    published but is not in the history yet still shows in the ledger. Manual posts are marked manual
+    by manual_alert.py and never take a slot."""
     slots = st.setdefault("slots", {})
     added = []
     for eid, posted in (st.get("sent") or {}).items():
         try:
-            if cairo_day(int(posted)) != today:
-                continue
+            posted = int(posted)
         except (TypeError, ValueError):
             continue
         if eid in slots:
@@ -251,9 +268,9 @@ def seed_slots(st, h, now_ms, log=print):
         rec = ((h.get("alerts") or {}).get(eid) or {})
         if rec.get("manual") or ((st.get("tracked") or {}).get(eid) or {}).get("manual"):
             continue
-        slots[eid] = int(posted); added.append(eid)
+        slots[eid] = posted; added.append(eid)
     if added:
-        log("live slots: today's automatic posts in the ledger: %s" % ", ".join(sorted(added)))
+        log("live slots: automatic posts added to the ledger: %s" % ", ".join(sorted(added)))
     return slots
 
 
@@ -271,7 +288,7 @@ def save_state(path, st, now_ms):
         st["retry"] = {k: v for k, v in st["retry"].items() if now_ms - v.get("ts", 0) < STATE_KEEP_MS}
         if not st["retry"]: del st["retry"]
     if "daily" in st: st["daily"] = {k: v for k, v in st["daily"].items() if k >= cairo_day(now_ms - 3 * 86400000)}
-    if "slots" in st: st["slots"] = {k: v for k, v in st["slots"].items() if cairo_day(v) >= cairo_day(now_ms - 3 * 86400000)}
+    if "slots" in st: st["slots"] = {k: v for k, v in st["slots"].items() if now_ms - v < STATE_KEEP_MS}
     tmp = path + ".tmp"
     with open(tmp, "w") as f: json.dump(st, f, indent=1, sort_keys=True)
     os.replace(tmp, path)
@@ -1062,8 +1079,8 @@ def run(now_ms=None, dry=True, state_path=None, c=None, getf=None, sendf=None, l
                 if used + sent >= max_slots:
                     capped += 1
                     log(("would block: " if dry else "slots full: ") +
-                        "%d of %d live slots used on %s%s; no new alert"
-                        % (used + sent, max_slots, today,
+                        "%d of %d open trades%s; no new alert"
+                        % (used + sent, max_slots,
                            (" (" + ", ".join(open_evs) + ")") if open_evs else ""))
                     break
             if eid in st["sent"]:

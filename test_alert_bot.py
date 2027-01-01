@@ -376,6 +376,40 @@ class T(unittest.TestCase):
         self.assertEqual(len(msgs), 1, self.log)
         self.assertFalse(any("slots full" in l for l in self.log), self.log)
 
+    def test_an_open_trade_from_an_earlier_day_still_holds_its_slot(self):
+        """Mahmoud's rule (1 Jan 2027): the cap is two OPEN trades, not two trades a day. A trade
+        published yesterday that has hit no target and is not closed counts against the cap."""
+        c = dict(CFG, max_live_slots=2); msgs = []
+        json.dump({"sent": {}, "blocked_until": {}, "slots": {}}, open(self.sp, "w"))
+        json.dump({"alerts": {"AAAUSDT|1h|1": {"sym": "AAAUSDT", "posted": NOW - 24 * IV, "levels": {}, "closed": False},
+                              "BBBUSDT|1h|2": {"sym": "BBBUSDT", "posted": NOW - IV, "levels": {}, "closed": False}}},
+                  open(os.path.join(self.d, "history.json"), "w"))
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
+        self.assertEqual(msgs, []); self.assertTrue(any("slots full" in l for l in self.log), self.log)
+
+    def test_a_closed_trade_from_an_earlier_day_frees_its_slot(self):
+        """A trade closed by its stop no longer counts as open, whatever day it was published."""
+        c = dict(CFG, max_live_slots=2); msgs = []
+        json.dump({"sent": {}, "blocked_until": {}, "slots": {}}, open(self.sp, "w"))
+        json.dump({"alerts": {"AAAUSDT|1h|1": {"sym": "AAAUSDT", "posted": NOW - 24 * IV, "levels": {},
+                                                "closed": True, "reason": "stopped"},
+                              "BBBUSDT|1h|2": {"sym": "BBBUSDT", "posted": NOW - IV, "levels": {}, "closed": False}}},
+                  open(os.path.join(self.d, "history.json"), "w"))
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
+        self.assertEqual(len(msgs), 1, self.log)
+
+    def test_a_stop_today_keeps_its_slot_until_midnight(self):
+        """Mahmoud (30 Dec 2026): a stop does not free a slot the same day. One trade stopped today
+        plus one open trade fill both slots, whatever day the open one was published."""
+        c = dict(CFG, max_live_slots=2); msgs = []
+        json.dump({"sent": {}, "blocked_until": {}, "slots": {}}, open(self.sp, "w"))
+        json.dump({"alerts": {"AAAUSDT|1h|1": {"sym": "AAAUSDT", "posted": NOW - 24 * IV, "levels": {},
+                                                "closed": True, "closed_at": NOW - IV, "reason": "stopped"},
+                              "BBBUSDT|1h|2": {"sym": "BBBUSDT", "posted": NOW - IV, "levels": {}, "closed": False}}},
+                  open(os.path.join(self.d, "history.json"), "w"))
+        b.run(now_ms=NOW, dry=False, state_path=self.sp, c=c, getf=fake_get(make_klines()), sendf=lambda *a, **k: msgs.append(a[0]), log=self.log.append)
+        self.assertEqual(msgs, []); self.assertTrue(any("slots full" in l for l in self.log), self.log)
+
     def test_no_signal_no_alert(self):
         msgs = []; self.go(make_klines(signal=False), msgs.append); self.assertEqual(msgs, [])
 
