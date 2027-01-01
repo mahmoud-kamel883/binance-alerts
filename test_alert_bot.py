@@ -7,6 +7,9 @@ os.environ.pop("PANEL_STATE_URL", None)
 # The public mirror is a repo variable in the workflow; the suite decides per test, so an inherited
 # PUBLIC_MIRROR must not turn it on behind a test's back.
 os.environ.pop("PUBLIC_MIRROR", None)
+# The workflow exports PAUSE_PUBLISH=1 while publishing is paused (Mahmoud, 1 Jan 2027). The suite
+# decides per test, so an inherited pause must not silently turn every send assertion into a no-op.
+os.environ.pop("PAUSE_PUBLISH", None)
 
 IV = 3600000
 NOW = 1_800_000_000_000 - (1_800_000_000_000 % IV) + 5 * 60000  # 5 min after an hour boundary
