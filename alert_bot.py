@@ -213,7 +213,13 @@ def live_slots(st, h, now_ms):
     - any trade still open - no target hit, not closed - whatever day it was published, and
     - any trade that hit its stop today (Cairo), because a stop does not free a slot the same day.
     A target hit frees the slot at once; an expired trade frees it; tomorrow starts clean of the
-    stops, but the trades still open keep their slots. Manual posts never take a slot."""
+    stops, but the trades still open keep their slots. Manual posts never take a slot.
+
+    Why there is no Cairo-day filter on the open trades (1 Jan 2027): the counter used to look only
+    at trades published on today's Cairo day, so the first scan after midnight dropped every trade
+    still open from the day before and five alerts went out in one day against a cap of two. The
+    cap counts every trade that has not hit a target yet, whatever day it was published; only the
+    stop half is day-bound, because a stop must hold its slot until that Cairo day ends."""
     today = cairo_day(now_ms)
     alerts = h.get("alerts") or {}
     tracked = st.get("tracked") or {}
