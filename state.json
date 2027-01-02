@@ -159,6 +159,9 @@
   },
   "ENJUSDT|1h|1798876800000": {
    "chats": {},
+   "done": [
+    0
+   ],
    "msg": null,
    "p": 0.01837,
    "paused": true,
