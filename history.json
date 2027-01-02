@@ -113,6 +113,19 @@
    "sym": "ALGOUSDT",
    "t0": 1798448399999
   },
+  "ALGOUSDT|1h|1798887600000": {
+   "best": 0.0,
+   "chats": {},
+   "closed": false,
+   "levels": {},
+   "msg": null,
+   "p": 0.1089,
+   "paused": true,
+   "posted": 1798891257219,
+   "sl": null,
+   "sym": "ALGOUSDT",
+   "t0": 1798891199999
+  },
   "AMPUSDT|1h|1796500800000": {
    "best": 0.63,
    "closed": true,
@@ -702,7 +715,7 @@
    "best": 16.11,
    "chats": {},
    "closed": false,
-   "last": 0.01985,
+   "last": 0.02023,
    "levels": {
     "10": 1798883340000,
     "2": 1798880580000,
