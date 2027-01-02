@@ -608,7 +608,7 @@
     "-1001666696916": 1672
    },
    "closed": false,
-   "last": 31.32,
+   "last": 31.39,
    "levels": {
     "2": 1798825200000
    },
@@ -697,6 +697,19 @@
    "sl": null,
    "sym": "EGLDUSDT",
    "t0": 1798426799999
+  },
+  "ENJUSDT|1h|1798876800000": {
+   "best": 0.0,
+   "chats": {},
+   "closed": false,
+   "levels": {},
+   "msg": null,
+   "p": 0.01837,
+   "paused": true,
+   "posted": 1798880451731,
+   "sl": null,
+   "sym": "ENJUSDT",
+   "t0": 1798880399999
   },
   "ESPUSDT|1h|1797069600000": {
    "best": 2.31,
@@ -980,19 +993,22 @@
    "t0": 1798653599999
   },
   "INITUSDT|1h|1798862400000": {
-   "best": 24.66,
+   "best": 26.99,
    "chats": {},
-   "closed": false,
-   "last": 0.25673,
+   "closed": true,
+   "closed_at": 1798880412428,
+   "last": 0.26175,
    "levels": {
     "10": 1798879800000,
     "2": 1798879080000,
+    "25": 1798880280000,
     "4": 1798879680000
    },
    "msg": null,
    "p": 0.20856,
    "paused": true,
    "posted": 1798866066107,
+   "reason": "all_levels",
    "sl": null,
    "sym": "INITUSDT",
    "t0": 1798865999999
